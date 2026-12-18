@@ -1,7 +1,7 @@
 const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
-const serieslyCache=new Map();
-const SERIESLY_TTL=6*60*60*1000;
+const repelisCache=new Map();
+const REPELIS_TTL=6*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 async function tmdbDetails(media,id,env){
@@ -16,45 +16,37 @@ async function tmdbDetails(media,id,env){
   cache.set(key,{value,expires:Date.now()+CACHE_TTL});
   return value;
 }
-async function hasSeriesly(media,item){
-  const key=media+":"+item.id,cached=serieslyCache.get(key);
+async function hasRepelisSpanishDub(media,item){
+  const key=media+":"+String(item.id);
+  const cached=repelisCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
-  const route=media==="tv"?"serie":"pelicula";
-  const titleCandidates=[item.name,item.original_name,item.title,item.original_title]
-    .map(normalizeTitle).filter(title=>title.length>=4);
-  const title=String(item.name||item.title||item.original_name||item.original_title||"").trim();
-  if(!titleCandidates.length) return false;
-  const urls=[
-    "https://seriesly.online/"+route+"/"+encodeURIComponent(String(item.id)),
-    "https://seriesly.online/buscar?q="+encodeURIComponent(title),
-    "https://seriesly.online/search?q="+encodeURIComponent(title),
-    "https://seriesly.online/?s="+encodeURIComponent(title)
-  ];
+  // RepelisHD detail routes use the matching TMDB ID, so no fuzzy title
+  // matching is needed. Either LAT (Latino) or CAST (Castellano) is sufficient.
+  const route=media==="tv"?"ver-serie":"ver-pelicula";
   try{
-    for(const target of urls){
-      let response;
-      try{
-        response=await fetch(target,{
-          headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
-          signal:AbortSignal.timeout(4500),redirect:"follow"
-        });
-      }catch{continue;}
-      if(!response.ok) continue;
-      const html=(await response.text()).slice(0,2_000_000);
-      const normalized=normalizeTitle(html.replace(/<script[\s\S]*?<\/script>/gi," ")
-        .replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]*>/g," ")
-        .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-        .replace(/&quot;/gi,'"'));
-      const canonical=normalizeTitle((html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)/i)||[])[1]||"");
-      if(titleCandidates.some(candidate=>normalized.includes(candidate)||canonical.includes(candidate))){
-        serieslyCache.set(key,{available:true,expires:Date.now()+SERIESLY_TTL});
-        return true;
-      }
+    const response=await fetch("https://www1.repelishd.ws/"+route+"/"+encodeURIComponent(String(item.id)),{
+      headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
+      signal:AbortSignal.timeout(4500),redirect:"follow",
+      cf:{cacheEverything:true,cacheTtl:21600}
+    });
+    if(!response.ok){
+      repelisCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+      return false;
     }
-    serieslyCache.set(key,{available:false,expires:Date.now()+5*60*1000});
-    return false;
+    const html=(await response.text()).slice(0,1_500_000);
+    const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
+      .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+      .replace(/<[^>]*>/g," ")
+      .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
+      .replace(/&quot;/gi,'"').replace(/\\s+/g," ");
+    const languageBlock=(text.match(/Idiomas\\s*:\\s*([^<]{0,80})/i)||[])[1]||"";
+    const tags=languageBlock.toUpperCase().match(/\\b(?:LAT|CAST)\\b/g)||[];
+    const available=tags.length>0;
+    repelisCache.set(key,{available,expires:Date.now()+(available?REPELIS_TTL:5*60*1000)});
+    return available;
   }catch{
-    serieslyCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+    // Fail closed when the provider cannot verify a foreign-language title.
+    repelisCache.set(key,{available:false,expires:Date.now()+5*60*1000});
     return false;
   }
 }
@@ -97,7 +89,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // Reject foreign-language / out-of-region candidates before fetching full
     // TMDB details when Seriesly cannot verify the Spanish-dub exception.
     const needsEarlySeriesly=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
-    const earlySeriesly=needsEarlySeriesly?await hasSeriesly(media,item):false;
+    const earlyRepelis=needsEarlySeriesly?await hasRepelisSpanishDub(media,item):false;
     if(!nativeAllowedFromItem&&!earlySeriesly) return {id:String(item.id),eligible:false};
     if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly) return {id:String(item.id),eligible:false};
     const details=await tmdbDetails(media,item.id,env);
@@ -107,7 +99,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const seriesly=earlySeriesly;
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
-    const countryAllowed=!preferredCountries.length||originInPreferredCountry||seriesly;
+    const countryAllowed=!preferredCountries.length||originInPreferredCountry||repelis;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
@@ -122,7 +114,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const runtimeValues=media==="tv"?(details.episode_run_time||[]):[details.runtime];
     const runtimeAllowed=!runtimeValues.length||runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
     const isOfficial=official(details), anime=isAnime(item,details,media);
-    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly)&&ageAllowed&&runtimeAllowed;
+    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||repelis)&&ageAllowed&&runtimeAllowed;
     return {id:String(item.id),eligible};
   }catch{return {id:String(item.id),eligible:false};}
 }
