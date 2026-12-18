@@ -202,7 +202,7 @@ export default {
     if(request.method==="GET"&&url.pathname==="/debug-title"){
       const media=url.searchParams.get("media")==="movie"?"movie":"tv";
       const id=String(url.searchParams.get("id")||"");
-      if(!/^\\d+$/.test(id)) return Response.json({error:"Invalid ID"},{status:400});
+      if(!/^\d+$/.test(id)) return Response.json({error:"Invalid ID"},{status:400});
       try{
         const details=await tmdbDetails(media,id,env);
         const item={...details,genre_ids:(details.genres||[]).map(g=>g.id)};
