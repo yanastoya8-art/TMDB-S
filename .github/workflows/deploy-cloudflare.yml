@@ -92,7 +92,7 @@ jobs:
           const remarriedParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2026", yearTo: "2026",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
-            genreInclude: "fantasy,sci-fi", countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "5", debugId: "279246"
+            genreInclude: "fantasy,sci-fi", countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "1", debugId: "279246"
           });
           const remarried = await get("/api/eclipse/tv", remarriedParams);
           console.log("The Remarried Empress diagnostic:", JSON.stringify(remarried.body.debug || []));
