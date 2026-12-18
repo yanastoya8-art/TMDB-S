@@ -343,6 +343,28 @@ export default {
         return env.ASSETS.fetch(new Request(assetUrl,request));
       }
       if(url.pathname==="/health") return json({ok:true,service:"tmdb-proxy",filterApi:true});
+      if(url.pathname==="/__debug/evaluate") {
+        const id=url.searchParams.get("id"), media=(url.searchParams.get("media")||"tv") as "tv"|"movie";
+        if(!id||!["tv","movie"].includes(media)) return json({error:"Provide a valid media and id"},400);
+        const detailParams=new URLSearchParams({append_to_response:media==="tv"?"keywords,content_ratings":"keywords,release_dates"});
+        const details=await tmdb("/"+media+"/"+id,detailParams,env.TMDB_API_KEY);
+        const item={id:details.id,name:details.name||details.title,title:details.title,
+          original_language:details.original_language,origin_country:details.origin_country||
+            (details.production_countries||[]).map((c:any)=>c.iso_3166_1),
+          genre_ids:(details.genres||[]).map((g:any)=>g.id)};
+        const filtered=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/batch",{
+          method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({media,items:[item],countryExclude:csv(url.searchParams.get("countryExclude")),
+            countryInclude:csv(url.searchParams.get("countryInclude")),languageInclude:csv(url.searchParams.get("languageInclude")||"en,es"),
+            languageExclude:csv(url.searchParams.get("languageExclude")),certCountry:url.searchParams.get("certificationCountry")||"US",
+            minAgeRating:num(url.searchParams.get("minAgeRating"))??13,minRuntime:num(url.searchParams.get("minRuntime"))??20,
+            debugId:id})
+        }));
+        return json({title:{id:details.id,name:details.name||details.title,original_language:details.original_language,
+          origin_country:details.origin_country,genres:details.genres,episode_run_time:details.episode_run_time,
+          content_ratings:details.content_ratings,production_companies:details.production_companies},
+          evaluation:await filtered.json()});
+      }
       if(!env.TMDB_API_KEY) return json({error:"TMDB_API_KEY secret is not configured"},500);
       if(url.pathname==="/api/eclipse/movies") return await browse(url,"movie",env.TMDB_API_KEY,ctx,env);
       if(url.pathname==="/api/eclipse/tv") return await browse(url,"tv",env.TMDB_API_KEY,ctx,env);
