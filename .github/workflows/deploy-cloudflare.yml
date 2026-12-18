@@ -51,7 +51,7 @@ jobs:
           const params = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2022", yearTo: "2026",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
-            genreInclude: "fantasy,sci-fi", page: "5", debugId: "94997"
+            genreInclude: "fantasy,sci-fi", page: "1", debugId: "94997"
           });
           const url = new URL("/api/eclipse/tv", base);
           url.search = params.toString();
@@ -62,31 +62,9 @@ jobs:
           console.log("Effective Discover query:", body.debugQuery);
           console.log("House of the Dragon diagnostic:", JSON.stringify(body.debug || []));
           console.log("Fantasy titles:", (body.results || []).map(x => x.name || x.title).join(" | "));
-          async function findRaw(includeRuntime) {
-            const params = new URLSearchParams({
-              with_genres: "10765", "first_air_date.gte": "2022-01-01",
-              "first_air_date.lte": "2026-12-31", "vote_average.gte": "6",
-              sort_by: "popularity.desc", page: "1"
-            });
-            if (includeRuntime) params.set("with_runtime.gte", "20");
-            const firstUrl = new URL("/tmdb/discover/tv", base);
-            firstUrl.search = params.toString();
-            const firstResponse = await fetch(firstUrl);
-            const first = await firstResponse.json();
-            const pages = Math.min(Number(first.total_pages || 1), 60);
-            for (let start = 1; start <= pages; start += 8) {
-              const batch = await Promise.all(Array.from({length: Math.min(8, pages-start+1)}, async (_,i) => {
-                const p = new URLSearchParams(params); p.set("page", String(start+i));
-                const u = new URL("/tmdb/discover/tv", base); u.search = p.toString();
-                const r = await fetch(u); return r.json();
-              }));
-              for (let i=0;i<batch.length;i++) {
-                const found = (batch[i].results || []).find(x => String(x.id) === "94997");
-                if (found) return {page:start+i, totalPages:pages, found:true};
-              }
-            }
-            return {found:false,totalPages:pages};
+          if (!(body.results || []).some(x => String(x.id) === "94997")) {
+            throw new Error("House of the Dragon is still missing. Debug: " + JSON.stringify(body.debug || []));
           }
-          console.log("Raw Discover without runtime minimum:", JSON.stringify(await findRaw(false)));
-          console.log("Raw Discover with runtime minimum:", JSON.stringify(await findRaw(true)));
+          console.log("PASS: House of the Dragon is returned by Fantasy/Sci-Fi filters.");
+
           NODE
