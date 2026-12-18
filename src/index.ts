@@ -226,7 +226,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const targetCount=logicalPage*30;
   const tmdbPagesPerBatch=10;
   let nextTmdbPage=1;
-  let totalTmdbPages=1;
+  let totalTmdbPages=500;
   let firstData:any=null;
   const eligible:any[]=[];
   async function filterCandidates(candidates:any[]):Promise<any[]> {
