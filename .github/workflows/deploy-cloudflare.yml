@@ -51,7 +51,7 @@ jobs:
           const params = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2022", yearTo: "2026",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
-            genreInclude: "fantasy,sci-fi", page: "1", debugId: "94997"
+            genreInclude: "fantasy,sci-fi", page: "5", debugId: "94997"
           });
           const url = new URL("/api/eclipse/tv", base);
           url.search = params.toString();
