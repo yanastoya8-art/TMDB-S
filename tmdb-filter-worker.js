@@ -50,7 +50,7 @@ async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
   const key=media+":"+item.id+":"+allowed.sort().join(",");
   const cached=justwatchCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
-  const slug=normalizeTitle(item.name||item.title).replace(/\\s+/g,"-");
+  const slug=normalizeTitle(item.name||item.title).replace(/\s+/g,"-");
   if(!slug) return false;
   const routes=media==="tv"?["tv-series","tv-show"]:["movie"];
   try{
@@ -62,21 +62,22 @@ async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
         });
         if(!response.ok) continue;
         const html=(await response.text()).slice(0,2_000_000);
-        const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
-          .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+        const source=html.toLowerCase();
+        const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
+          .replace(/<style[\s\S]*?<\/style>/gi," ")
           .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&nbsp;/gi," ")
-          .replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\\s+/g," ").toLowerCase();
+          .replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
         const title=normalizeTitle(item.name||item.title);
         if(title.length>=4&&!text.includes(title)) continue;
         let evidence="";
-        const audioIndex=text.indexOf("audio languages");
-        if(audioIndex>=0) evidence=text.slice(audioIndex,audioIndex+1800);
+        const audioIndex=source.indexOf("audio languages");
+        if(audioIndex>=0) evidence=source.slice(audioIndex,audioIndex+1800);
         if(!evidence){
-          const offer=text.match(/(?:cc\\s*)?(?:4k|hd|sd)?[^.]{0,180}?\\d+\\s*(?:season|episodes?)\\s*-\\s*\\d+\\s*min\\s*-\\s*([a-z,() ]{10,500}?)\\s*(?:subscription|bundle)/i);
+          const offer=text.match(/(?:cc\s*)?(?:4k|hd|sd)?[^.]{0,180}?\\d+\s*(?:season|episodes?)\s*-\s*\\d+\s*min\s*-\s*([a-z,() ]{10,500}?)\s*(?:subscription|bundle)/i);
           if(offer) evidence=offer[1];
         }
-        const available=(allowed.includes("en")&&/\\benglish\\b/.test(evidence))||
-          (allowed.includes("es")&&/\\bspanish\\b/.test(evidence));
+        const available=(allowed.includes("en")&&/\benglish\b/.test(evidence))||
+          (allowed.includes("es")&&/\bspanish\b/.test(evidence));
         justwatchCache.set(key,{available,expires:Date.now()+6*60*60*1000});
         return available;
       }
