@@ -245,3 +245,39 @@ supabase start
 supabase functions serve tmdb --env-file .env
 ./test.sh local             # 本地测试
 ```
+
+
+## Eclipse Cloudflare Worker API
+
+This fork also deploys as a Cloudflare Worker. Configure GitHub Actions repository secrets:
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `TMDB_API_KEY`
+
+Pushes to `main` deploy the Worker using `wrangler.toml`. The Worker exposes:
+- `GET /health`
+- `GET /api/eclipse/movies`
+- `GET /api/eclipse/tv`
+- The original TMDB-compatible proxy routes, including `/movie/*`, `/tv/*`, and `/image/*`.
+
+### Eclipse discovery parameters
+
+Both discovery endpoints accept:
+- `page`, `sort_by`
+- `yearFrom` (defaults to 1994), `yearTo`
+- `minRating` (defaults to 6; ignored when `upcoming=1`), `minVotes`
+- `minRuntime` (defaults to 20 minutes)
+- `genreInclude`, `genreExclude`: TMDB genre IDs; included genres use OR logic.
+- `languageInclude`, `languageExclude`: ISO-639-1 language codes. These are independent from production-country filters.
+- `countryInclude`, `countryExclude`: ISO-3166-1 country codes.
+- `productionInclude`, `productionExclude`: TMDB production-company IDs.
+- `certificationCountry` (defaults to US), `minAgeRating`, optional native `certificationLte`
+- `excludeCategories`: comma-separated names among `documentary,news,reality,talk,musical`
+- `upcoming=1`: skips language and vote-rating restrictions and prioritizes future release/air dates.
+
+Example:
+```bash
+curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&languageInclude=en,es&countryInclude=US,GB&minRating=6&yearFrom=1994'
+```
+
+Genre include is deliberately OR-based: a title may match any selected include genre. Language and country are separate dimensions: language uses `original_language`; country uses production origin. TMDB does not expose a universal verified/unverified production flag, so production-company include/exclude uses TMDB company IDs; an explicit trusted-company allowlist is needed to enforce an “official production only” policy.
