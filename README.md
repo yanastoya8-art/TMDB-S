@@ -24,6 +24,25 @@ curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&lang
 Genre include is deliberately OR-based: a title may match any selected include genre. Language and country are separate dimensions: language uses `original_language` (defaults to English or Spanish); country uses production origin. TMDB does not expose a universal verified/unverified production flag, so production-company include/exclude uses TMDB company IDs; an explicit trusted-company allowlist is needed to enforce an “official production only” policy.
 
 
+### Spanish-dub eligibility via Seriesly
+
+For both `/api/eclipse/tv` and `/api/eclipse/movies`, titles whose TMDB
+`original_language` is English (`en`) or Spanish (`es`) continue through the
+normal language preference rules. Titles with any other original language must
+also have a matching Seriesly title page to be returned:
+
+- TV: `https://seriesly.online/serie/{TMDB_ID}`
+- Movie: `https://seriesly.online/pelicula/{TMDB_ID}`
+
+A matching Seriesly title page is treated as Spanish-dubbed (Latino or
+Castellano), per the Eclipse integration rule. The check is metadata-only: it
+validates the Seriesly canonical title URL and page heading and never reads
+player, embed, or stream links. A failed lookup or unavailable Seriesly page
+fails closed for non-English/non-Spanish originals. Results are cached in
+memory for six hours (failed lookups for five minutes), with at most six
+concurrent lookups. The normal TMDB year, rating, runtime, genre, country,
+production, and certification filters still run before this additional gate.
+
 ### Browser filter tester
 
 Open the tester at the root of your deployed Worker:
