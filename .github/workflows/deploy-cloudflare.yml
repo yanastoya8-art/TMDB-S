@@ -96,9 +96,9 @@ jobs:
           });
           const remarried = await get("/api/eclipse/tv", remarriedParams);
           if (!remarried.body.results.some(x => String(x.id) === "279246")) {
-            throw new Error("The Remarried Empress was not admitted through its Seriesly Spanish-dub listing.");
+            throw new Error("The Remarried Empress was not admitted through its RepelisHD Spanish-dub listing.");
           }
-          console.log("PASS Seriesly Spanish-dub eligibility:", remarried.ms + "ms", "The Remarried Empress included");
+          console.log("PASS RepelisHD Spanish-dub eligibility:", remarried.ms + "ms", "The Remarried Empress included");
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
