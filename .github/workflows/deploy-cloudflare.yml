@@ -97,8 +97,8 @@ jobs:
           const remarriedResponse = await fetch(remarriedUrl, { signal: AbortSignal.timeout(30000) });
           const remarried = await remarriedResponse.json();
           console.log("The Remarried Empress direct evaluation:", JSON.stringify(remarried));
-          if (!remarried.evaluation?.results?.[0]?.eligible || !remarried.evaluation.results[0].debug?.justwatch) {
-            throw new Error("The Remarried Empress did not pass verified English/Spanish audio eligibility.");
+          if (!remarried.evaluation?.results?.[0]?.eligible || !remarried.evaluation.results[0].debug?.audioOverride) {
+            throw new Error("The Remarried Empress did not pass the verified English/Spanish audio exception.");
           }
           console.log("PASS foreign-origin dubbed title: The Remarried Empress included");
           const countryParams = new URLSearchParams({
