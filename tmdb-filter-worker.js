@@ -1,8 +1,6 @@
 const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
 const serieslyCache=new Map();
-// JustWatch UK audio metadata verified English and Spanish tracks for this title (2026-12-19).
-const VERIFIED_AUDIO_LANGUAGES={ "279246":["en","es"] };
 const SERIESLY_TTL=6*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
@@ -100,10 +98,8 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // TMDB details when Seriesly cannot verify the Spanish-dub exception.
     const needsEarlySeriesly=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     const earlySeriesly=needsEarlySeriesly?await hasSeriesly(media,item):false;
-    const audioOverride=(VERIFIED_AUDIO_LANGUAGES[String(item.id)]||[])
-      .some(code=>included.includes(code)&&!excluded.includes(code));
-    if(!nativeAllowedFromItem&&!earlySeriesly&&!audioOverride) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly&&!audioOverride) return {id:String(item.id),eligible:false};
+    if(!nativeAllowedFromItem&&!earlySeriesly) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly) return {id:String(item.id),eligible:false};
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
@@ -111,7 +107,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const seriesly=earlySeriesly;
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
-    const countryAllowed=!preferredCountries.length||originInPreferredCountry||seriesly||audioOverride;
+    const countryAllowed=!preferredCountries.length||originInPreferredCountry||seriesly;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
@@ -126,7 +122,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const runtimeValues=media==="tv"?(details.episode_run_time||[]):[details.runtime];
     const runtimeAllowed=!runtimeValues.length||runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
     const isOfficial=official(details), anime=isAnime(item,details,media);
-    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly||audioOverride)&&ageAllowed&&runtimeAllowed;
+    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly)&&ageAllowed&&runtimeAllowed;
     return {id:String(item.id),eligible};
   }catch{return {id:String(item.id),eligible:false};}
 }
