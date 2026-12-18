@@ -152,8 +152,8 @@ export default {
         const results=[];
       // Bound detail/RepelisHD fan-out per shard. Twelve page shards can run
       // together without flooding TMDB with hundreds of simultaneous requests.
-      for(let offset=0;offset<items.length;offset+=5){
-        const batch=await Promise.all(items.slice(offset,offset+5).map(item=>
+      for(let offset=0;offset<items.length;offset+=9){
+        const batch=await Promise.all(items.slice(offset,offset+9).map(item=>
           obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
           evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage)
         ));
