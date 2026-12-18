@@ -1,0 +1,6 @@
+name = "tmdb-filter-s"
+main = "tmdb-filter-worker.js"
+compatibility_date = "2026-12-18"
+
+[observability]
+enabled = true
