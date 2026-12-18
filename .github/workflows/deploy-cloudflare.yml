@@ -22,7 +22,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY --config wrangler-filter.toml
+          # A newly-created Worker may need a few seconds before Cloudflare
+          # allows secret updates. Retry instead of failing the deployment.
+          for attempt in 1 2 3 4 5; do
+            if printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY --config wrangler-filter.toml; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then exit 1; fi
+            sleep 5
+          done
           printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY
       - name: Deploy catalogue Worker
         uses: cloudflare/wrangler-action@v3
