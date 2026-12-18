@@ -65,7 +65,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   appendList(p,"with_origin_country",countryInclude,"|");
   const companyInclude=csv(q.get("productionInclude"));
   const companyExclude=csv(q.get("productionExclude"));
-  appendList(p,"with_companies",companyInclude,"|");
+  const trustedCompanies=csv(q.get("trustedProductionCompanies"));
+  if(bool(q.get("requireTrustedProduction")) && trustedCompanies.length===0) {
+    return json({error:"requireTrustedProduction needs trustedProductionCompanies (TMDB company IDs)"},400);
+  }
+  appendList(p,"with_companies",bool(q.get("requireTrustedProduction"))?trustedCompanies:companyInclude,"|");
   appendList(p,"without_companies",companyExclude,"|");
   // Eclipse defaults: exclude documentary, news, reality, talk and musical
   // categories unless the caller explicitly supplies a different list.
