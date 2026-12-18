@@ -64,10 +64,62 @@ async function filterSerieslyDubbed(items:any[],media:"movie"|"tv"):Promise<any[
   }
   return out;
 }
-const GENRES: Record<string,string> = {
-  documentary:"99", news:"10763", reality:"10764", talk:"10767",
-  musical:"10402"
+const MOVIE_GENRES: Record<string,string> = {
+  action:"28", adventure:"12", animation:"16", comedy:"35", crime:"80",
+  documentary:"99", drama:"18", family:"10751", fantasy:"14", history:"36",
+  horror:"27", music:"10402", mystery:"9648", romance:"10749",
+  "science fiction":"878", "tv movie":"10770", thriller:"53", war:"10752", western:"37"
 };
+const TV_GENRES: Record<string,string> = {
+  "action & adventure":"10759", action:"10759", adventure:"10759",
+  animation:"16", comedy:"35", crime:"80", documentary:"99", drama:"18",
+  family:"10751", kids:"10762", mystery:"9648", news:"10763", reality:"10764",
+  "sci-fi & fantasy":"10765", "science fiction & fantasy":"10765",
+  soap:"10766", talk:"10767", "war & politics":"10768", western:"37"
+};
+function genreIds(values:string[],media:"movie"|"tv"):string[] {
+  const map=media==="movie"?MOVIE_GENRES:TV_GENRES;
+  const ids:string[]=[];
+  for(const raw of values) {
+    const name=raw.toLowerCase().replace(/[_-]/g," ").replace(/\\s+/g," ").trim();
+    const id=map[name];
+    if(!id) throw new Error("Unknown "+media+" genre: "+raw+". Use genre names, not TMDB IDs.");
+    ids.push(id);
+  }
+  return uniq(ids);
+}
+const productionCache = new Map<string,{expires:number; trusted:boolean}>();
+const PRODUCTION_TTL = 6 * 60 * 60_000;
+async function hasKnownOfficialProduction(media:"movie"|"tv",id:number|string,key:string):Promise<boolean> {
+  const cacheKey=media+":"+String(id);
+  const cached=productionCache.get(cacheKey);
+  if(cached && cached.expires>Date.now()) return cached.trusted;
+  try {
+    const details=await tmdb("/"+media+"/"+id,new URLSearchParams(),key);
+    const companies=Array.isArray(details.production_companies)?details.production_companies:[];
+    const valid=companies.some((company:any)=>{
+      const name=String(company?.name||"").trim().toLowerCase();
+      const companyId=Number(company?.id);
+      if(!name || !Number.isSafeInteger(companyId) || companyId<=0) return false;
+      return !/(unknown|unofficial|fan[ -]?made|fan[ -]?film|non[ -]?official)/i.test(name);
+    });
+    productionCache.set(cacheKey,{trusted:valid,expires:Date.now()+PRODUCTION_TTL});
+    return valid;
+  } catch {
+    productionCache.set(cacheKey,{trusted:false,expires:Date.now()+5*60_000});
+    return false;
+  }
+}
+async function filterKnownOfficialProductions(items:any[],media:"movie"|"tv",key:string):Promise<any[]> {
+  const out:any[]=[];
+  const concurrency=6;
+  for(let i=0;i<items.length;i+=concurrency) {
+    const batch=items.slice(i,i+concurrency);
+    const checks=await Promise.all(batch.map(item=>hasKnownOfficialProduction(media,item.id,key)));
+    batch.forEach((item,index)=>{if(checks[index]) out.push(item);});
+  }
+  return out;
+}
 const json = (data:unknown,status=200) => new Response(JSON.stringify(data),{status,headers:{...CORS,"Content-Type":"application/json"}});
 const csv = (v:string|null) => (v||"").split(/[|,]/).map(x=>x.trim()).filter(Boolean);
 const bool = (v:string|null) => v === "1" || v === "true";
@@ -108,8 +160,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const minVotes=num(q.get("minVotes")); if(minVotes!==undefined) p.set("vote_count.gte",String(minVotes));
   const minRuntime=num(q.get("minRuntime")) ?? 20;
   p.set("with_runtime.gte",String(minRuntime));
-  const genreInclude=csv(q.get("genreInclude"));
-  const genreExclude=csv(q.get("genreExclude"));
+  let genreInclude:string[], genreExclude:string[];
+  try {
+    genreInclude=genreIds(csv(q.get("genreInclude")),media);
+    genreExclude=genreIds(csv(q.get("genreExclude")),media);
+  } catch(error) {
+    return json({error:error instanceof Error?error.message:"Invalid genre filter"},400);
+  }
   appendList(p,"with_genres",genreInclude,"|"); // OR: any selected include genre
   appendList(p,"without_genres",genreExclude,"|");
   const languageInclude=upcoming?[]:csv(q.get("languageInclude") ?? "en,es").map(normalizeLanguage);
@@ -119,18 +176,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const countryInclude=csv(q.get("countryInclude")).map(x=>x.toUpperCase());
   const countryExclude=csv(q.get("countryExclude")).map(x=>x.toUpperCase());
   appendList(p,"with_origin_country",countryInclude,"|");
-  const companyInclude=csv(q.get("productionInclude"));
-  const companyExclude=csv(q.get("productionExclude"));
-  const trustedCompanies=csv(q.get("trustedProductionCompanies"));
-  if(bool(q.get("requireTrustedProduction")) && trustedCompanies.length===0) {
-    return json({error:"requireTrustedProduction needs trustedProductionCompanies (TMDB company IDs)"},400);
-  }
-  appendList(p,"with_companies",bool(q.get("requireTrustedProduction"))?trustedCompanies:companyInclude,"|");
-  appendList(p,"without_companies",companyExclude,"|");
+  // Production-company eligibility is verified from each title's TMDB details below.
+  // The client no longer needs to provide company IDs or maintain an allowlist.
   // Eclipse defaults: exclude documentary, news, reality, talk and musical
   // categories unless the caller explicitly supplies a different list.
   const excluded=csv(q.get("excludeCategories") ?? "documentary,news,reality,talk,musical");
-  const excludedIds=uniq([...excluded.map(x=>GENRES[x.toLowerCase()]).filter(Boolean),...genreExclude]);
+  const excludedIds=uniq([...genreIds(excluded,media),...genreExclude]);
   appendList(p,"without_genres",excludedIds,"|");
   const certCountry=q.get("certificationCountry")||"US";
   const minAge=q.get("minAgeRating") || "13";
@@ -193,6 +244,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     }
     results=kept;
   }
+  // Fail closed unless TMDB lists at least one named production company with a valid ID.
+  // This rejects titles with missing/unknown production provenance and obvious fan-made/unofficial labels.
+  results=await filterKnownOfficialProductions(results,media,key);
   // For non-English/non-Spanish originals, a matching Seriesly TV/movie page
   // is the Spanish-dub availability signal. All TMDB filters above remain in
   // force; Seriesly is only an additional eligibility gate.
@@ -206,7 +260,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     const lang=normalizeLanguage(item.original_language||"");
     return lang==="en" || lang==="es" || serieslyIds.has(String(item.id));
   }).slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,serieslySpanishDubGate:true}};
+  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
