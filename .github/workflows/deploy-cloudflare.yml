@@ -89,6 +89,16 @@ jobs:
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
           if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
           console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
+          const remarriedParams = new URLSearchParams({
+            sort_by: "first_air_date.desc", yearFrom: "2026", yearTo: "2026",
+            minRating: "6", minRuntime: "20", languageInclude: "en,es",
+            genreInclude: "fantasy,sci-fi", countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "1"
+          });
+          const remarried = await get("/api/eclipse/tv", remarriedParams);
+          if (!remarried.body.results.some(x => String(x.id) === "279246")) {
+            throw new Error("The Remarried Empress was not admitted through verified English/Spanish audio.");
+          }
+          console.log("PASS foreign-origin dubbed title:", remarried.ms + "ms", "The Remarried Empress included");
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
