@@ -1,0 +1,80 @@
+const CACHE_TTL=6*60*60*1000;
+const cache=new Map();
+const serieslyCache=new Map();
+const SERIESLY_TTL=6*60*60*1000;
+function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
+function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+async function tmdbDetails(media,id,env){
+  const key=media+":"+id, cached=cache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.value;
+  const url=new URL("https://api.themoviedb.org/3/"+media+"/"+id);
+  url.searchParams.set("api_key",env.TMDB_API_KEY);
+  url.searchParams.set("append_to_response","keywords");
+  const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(4500),cf:{cacheEverything:true,cacheTtl:86400}});
+  if(!response.ok) throw new Error("TMDB detail HTTP "+response.status);
+  const value=await response.json();
+  cache.set(key,{value,expires:Date.now()+CACHE_TTL});
+  return value;
+}
+async function hasSeriesly(media,item){
+  const key=media+":"+item.id,cached=serieslyCache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.available;
+  const route=media==="tv"?"serie":"pelicula";
+  try{
+    const response=await fetch("https://seriesly.online/"+route+"/"+encodeURIComponent(String(item.id)),{
+      headers:{accept:"text/html","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
+      signal:AbortSignal.timeout(4500),redirect:"follow"
+    });
+    if(!response.ok) return false;
+    const html=(await response.text()).slice(0,1_500_000);
+    const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ").replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+      .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
+      .replace(/&quot;/gi,'"').replace(/\\s+/g," ").toLowerCase();
+    const pageTitle=normalizeTitle(text);
+    const title=normalizeTitle(item.name||item.title||item.original_name||item.original_title||"");
+    const available=!!title&&pageTitle.includes(title);
+    serieslyCache.set(key,{available,expires:Date.now()+SERIESLY_TTL});
+    return available;
+  }catch{
+    serieslyCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+    return false;
+  }
+}
+function official(details){
+  return (details.production_companies||[]).some(c=>{
+    const name=String(c?.name||"").trim().toLowerCase(),id=Number(c?.id);
+    return !!name&&Number.isSafeInteger(id)&&id>0&&!/(unknown|unofficial|fan[ -]?made|fan[ -]?film|non[ -]?official)/i.test(name);
+  });
+}
+function isAnime(item,details,media){
+  const ids=(item.genre_ids||[]).map(String);
+  const countries=(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase());
+  const origin=normalizeLanguage(details.original_language||item.original_language);
+  const keywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
+    .map(k=>String(k.name||"").toLowerCase());
+  return ids.includes("16")&&(origin==="ja"||countries.includes("JP")||keywords.some(k=>/\\banime\\b|japanese animation|anime series|anime film/.test(k)));
+}
+async function evaluate(item,media,env){
+  try{
+    const details=await tmdbDetails(media,item.id,env);
+    const origin=normalizeLanguage(details.original_language||item.original_language);
+    const countries=(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase());
+    const countryBlocked=media==="movie"&&countries.some(c=>(item._countryExclude||[]).includes(c));
+    let seriesly=true;
+    if(origin!=="en"&&origin!=="es") seriesly=await hasSeriesly(media,item);
+    return {id:String(item.id),eligible:official(details)&&!isAnime(item,details,media)&&!countryBlocked&&seriesly};
+  }catch{return {id:String(item.id),eligible:false};}
+}
+export default {
+  async fetch(request,env){
+    const url=new URL(request.url);
+    if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type"}});
+    if(url.pathname!=="/batch"||request.method!=="POST") return Response.json({error:"Not found"},{status:404});
+    let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
+    const media=body.media==="movie"?"movie":"tv";
+    if(!env.TMDB_API_KEY)return Response.json({error:"TMDB_API_KEY secret is missing."},{status:500});
+    if(!Array.isArray(body.items)||body.items.length>12)return Response.json({error:"Batch must contain 1-12 titles."},{status:400});
+    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env)));
+    return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+  }
+};
