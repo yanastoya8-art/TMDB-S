@@ -65,7 +65,7 @@ jobs:
           if (first.body.results?.length !== 30) throw new Error("Page 1 did not return 30 eligible titles.");
           if (!Number.isFinite(first.body.tmdbPagesScanned) || first.body.tmdbPagesScanned > 48) throw new Error("Unexpected page-1 scan count.");
           console.log("PASS page 1:", first.ms + "ms", first.body.tmdbPagesScanned + " shards");
-          await new Promise(resolve => setTimeout(resolve, 10000));
+          await new Promise(resolve => setTimeout(resolve, 30000));
           const second = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page","2"]]));
           if (second.body.results?.length !== 30) throw new Error("Page 2 did not return 30 eligible titles.");
           const firstIds = new Set(first.body.results.map(x => String(x.id)));
