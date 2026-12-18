@@ -84,10 +84,33 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type"}});
-    if(url.pathname!=="/batch"||request.method!=="POST") return Response.json({error:"Not found"},{status:404});
+    if(request.method!=="POST") return Response.json({error:"Method not allowed"},{status:405});
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
     if(!env.TMDB_API_KEY)return Response.json({error:"TMDB_API_KEY secret is missing."},{status:500});
+    if(url.pathname==="/scan-page") {
+      const page=Math.max(1,Math.min(500,Number(body.page)||1));
+      const params=new URLSearchParams(String(body.params||""));
+      params.set("page",String(page));
+      params.set("api_key",env.TMDB_API_KEY);
+      const discoverUrl=new URL("https://api.themoviedb.org/3/discover/"+media);
+      discoverUrl.search=params;
+      try {
+        const response=await fetch(discoverUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(4500)});
+        if(!response.ok)return Response.json({error:"TMDB discover HTTP "+response.status},{status:502});
+        const data=await response.json();
+        const items=Array.isArray(data.results)?data.results:[];
+        if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
+        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude)));
+        const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
+        return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
+          results:items.filter(item=>eligibleIds.has(String(item.id)))},
+          {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+      }catch(error){
+        return Response.json({error:error instanceof Error?error.message:"Scan shard failed"},{status:502});
+      }
+    }
+    if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
     const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
