@@ -69,15 +69,20 @@ async function loadRepelisTvIndex(){
 async function hasRepelisSpanishDub(media,item){
   const key=media+":"+String(item.id);
   if(media==="tv"){
-    const index=await loadRepelisTvIndex();
-    return index.has(String(item.id));
+    try{
+      const index=await loadRepelisTvIndex();
+      if(index.has(String(item.id))) return true;
+      // If the catalogue fetch was incomplete, fall back to the exact title page.
+      if(index.size>=300) return false;
+    }catch{/* use the exact title-page fallback below */}
   }
   const cached=repelisCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
-  // Movie detail routes use the matching TMDB ID. Either LAT (Latino) or
-  // CAS/CAST (Castellano) is sufficient; subtitles alone do not count.
+  // TV and movie detail routes use the matching TMDB ID. Either LAT
+  // (Latino) or CAS/CAST (Castellano) is sufficient; subtitles alone do not count.
   try{
-    const response=await fetch("https://www1.repelishd.ws/ver-pelicula/"+encodeURIComponent(String(item.id)),{
+    const route=media==="tv"?"ver-serie":"ver-pelicula";
+    const response=await fetch("https://www1.repelishd.ws/"+route+"/"+encodeURIComponent(String(item.id)),{
       headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
       signal:AbortSignal.timeout(6500),redirect:"follow",
       cf:{cacheEverything:true,cacheTtl:21600}
