@@ -1,6 +1,7 @@
 const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
 const serieslyCache=new Map();
+const justwatchCache=new Map();
 const SERIESLY_TTL=6*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
@@ -43,6 +44,47 @@ async function hasSeriesly(media,item){
     return false;
   }
 }
+async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
+  const allowed=(languageInclude||[]).map(normalizeLanguage).filter(code=>["en","es"].includes(code)&&!(languageExclude||[]).map(normalizeLanguage).includes(code));
+  if(!allowed.length) return false;
+  const key=media+":"+item.id+":"+allowed.sort().join(",");
+  const cached=justwatchCache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.available;
+  const slug=normalizeTitle(item.name||item.title).replace(/\\s+/g,"-");
+  if(!slug) return false;
+  const routes=media==="tv"?["tv-series","tv-show"]:["movie"];
+  try{
+    for(const region of ["uk","ca","au"]){
+      for(const route of routes){
+        const response=await fetch("https://www.justwatch.com/"+region+"/"+route+"/"+slug,{
+          headers:{accept:"text/html","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
+          signal:AbortSignal.timeout(4500),redirect:"follow"
+        });
+        if(!response.ok) continue;
+        const html=(await response.text()).slice(0,2_000_000);
+        const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
+          .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+          .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&nbsp;/gi," ")
+          .replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\\s+/g," ").toLowerCase();
+        const title=normalizeTitle(item.name||item.title);
+        if(title.length>=4&&!text.includes(title)) continue;
+        let evidence="";
+        const audioIndex=text.indexOf("audio languages");
+        if(audioIndex>=0) evidence=text.slice(audioIndex,audioIndex+1800);
+        if(!evidence){
+          const offer=text.match(/(?:cc\\s*)?(?:4k|hd|sd)?[^.]{0,180}?\\d+\\s*(?:season|episodes?)\\s*-\\s*\\d+\\s*min\\s*-\\s*([a-z,() ]{10,500}?)\\s*(?:subscription|bundle)/i);
+          if(offer) evidence=offer[1];
+        }
+        const available=(allowed.includes("en")&&/\\benglish\\b/.test(evidence))||
+          (allowed.includes("es")&&/\\bspanish\\b/.test(evidence));
+        justwatchCache.set(key,{available,expires:Date.now()+6*60*60*1000});
+        return available;
+      }
+    }
+  }catch{/* try the next region/route or fall through to native-only filtering */}
+  justwatchCache.set(key,{available:false,expires:Date.now()+15*60*1000});
+  return false;
+}
 function official(details){
   return (details.production_companies||[]).some(c=>{
     const name=String(c?.name||"").trim().toLowerCase(),id=Number(c?.id);
@@ -83,8 +125,11 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // TMDB details when Seriesly cannot verify the Spanish-dub exception.
     const needsEarlySeriesly=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     const earlySeriesly=needsEarlySeriesly?await hasSeriesly(media,item):false;
-    if(!nativeAllowedFromItem&&!earlySeriesly) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly) return {id:String(item.id),eligible:false};
+    const needsJustWatch=!ignoreLanguage&&included.some(code=>["en","es"].includes(code)&&!excluded.includes(code))&&
+      (!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
+    const justwatch=needsJustWatch&&!earlySeriesly?await hasJustWatchAudio(media,item,included,excluded):false;
+    if(!nativeAllowedFromItem&&!earlySeriesly&&!justwatch) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly&&!justwatch) return {id:String(item.id),eligible:false};
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
@@ -92,7 +137,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const seriesly=earlySeriesly;
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
-    const countryAllowed=!preferredCountries.length||originInPreferredCountry||seriesly;
+    const countryAllowed=!preferredCountries.length||originInPreferredCountry||seriesly||justwatch;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
@@ -107,9 +152,9 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const runtimeValues=media==="tv"?(details.episode_run_time||[]):[details.runtime];
     const runtimeAllowed=!runtimeValues.length||runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
     const isOfficial=official(details), anime=isAnime(item,details,media);
-    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly)&&ageAllowed&&runtimeAllowed;
+    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly||justwatch)&&ageAllowed&&runtimeAllowed;
     const debug=String(item.id)===String(debugId)?{id:item.id,name:item.name||item.title,origin,countries,
-      isOfficial,anime,countryBlocked,countryAllowed,nativeAllowed,seriesly,selectedRating,ageAllowed,runtimeValues,runtimeAllowed,
+      isOfficial,anime,countryBlocked,countryAllowed,nativeAllowed,seriesly,justwatch,selectedRating,ageAllowed,runtimeValues,runtimeAllowed,
       genres:item.genre_ids||[],productionCompanies:(details.production_companies||[]).map(c=>c.name),
       ratings:ratingEntries,keywords:(media==="tv"?(details.keywords?.results||[]):(details.keywords?.keywords||[])).map(k=>k.name)}:undefined;
     return {id:String(item.id),eligible,...(debug?{debug}:{})};
