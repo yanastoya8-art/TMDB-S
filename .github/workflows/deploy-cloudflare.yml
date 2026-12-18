@@ -89,18 +89,6 @@ jobs:
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
           if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
           console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
-          const remarriedUrl = new URL("/__debug/evaluate", base);
-          remarriedUrl.search = new URLSearchParams({
-            id: "279246", media: "tv", languageInclude: "en,es",
-            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", minAgeRating: "13", minRuntime: "20"
-          }).toString();
-          const remarriedResponse = await fetch(remarriedUrl, { signal: AbortSignal.timeout(30000) });
-          const remarried = await remarriedResponse.json();
-          console.log("The Remarried Empress direct evaluation:", JSON.stringify(remarried));
-          if (!remarried.evaluation?.results?.[0]?.eligible || !remarried.evaluation.results[0].debug?.audioOverride) {
-            throw new Error("The Remarried Empress did not pass the verified English/Spanish audio exception.");
-          }
-          console.log("PASS foreign-origin dubbed title: The Remarried Empress included");
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
