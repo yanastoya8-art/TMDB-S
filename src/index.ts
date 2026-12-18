@@ -272,16 +272,21 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   const debugInfo:any[]=[];
   while(new Set(eligible.map(item=>String(item.id))).size<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
-    const jobs=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY)).slice(0,SHARD_WAVE_SIZE);
-    if(!jobs.length) break;
-    const wave=await Promise.all(jobs.map(async cursor=>{
+    const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
+    if(!active.length) break;
+    // With one stream, scan a full page wave concurrently. With several
+    // country streams, scan one page per country to preserve balanced coverage.
+    const jobs=active.length===1
+      ?Array.from({length:Math.min(SHARD_WAVE_SIZE,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_COUNTRY)-active[0].page+1)},(_,i)=>({cursor:active[0],page:active[0].page+i}))
+      :active.slice(0,SHARD_WAVE_SIZE).map(cursor=>({cursor,page:cursor.page}));
+    const wave=await Promise.all(jobs.map(async job=>{
       const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
         method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({media,page:cursor.page,country:cursor.country,params:p.toString(),
+        body:JSON.stringify({media,page:job.page,country:job.cursor.country,params:p.toString(),
           countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming,debugId:q.get("debugId")})
       }));
       if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
-      return {cursor,data:await response.json() as any};
+      return {cursor:job.cursor,page:job.page,data:await response.json() as any};
     }));
     for(const entry of wave) {
       const shard=entry.data;
@@ -290,7 +295,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       entry.cursor.totalResults=Number(shard.total_results||0);
       if(Array.isArray(shard.results)) eligible.push(...shard.results);
       if(Array.isArray(shard.debug)) debugInfo.push(...shard.debug);
-      entry.cursor.page++;
+      entry.cursor.page=Math.max(entry.cursor.page,entry.page+1);
       shardsScanned++;
     }
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
