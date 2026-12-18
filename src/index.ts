@@ -1,4 +1,4 @@
-export interface Env { TMDB_API_KEY: string }
+export interface Env { TMDB_API_KEY: string; ASSETS: Fetcher }
 
 const CORS: Record<string,string> = {
   "Access-Control-Allow-Origin":"*",
@@ -145,6 +145,11 @@ export default {
     if(request.method!=="GET" && request.method!=="HEAD") return json({error:"Method not allowed"},405);
     const url=new URL(request.url);
     try {
+      if(url.pathname==="/" || url.pathname==="/index.html" || url.pathname==="/tester") {
+        const assetUrl=new URL(request.url);
+        assetUrl.pathname="/index.html";
+        return env.ASSETS.fetch(new Request(assetUrl,request));
+      }
       if(url.pathname==="/health") return json({ok:true,service:"tmdb-proxy",filterApi:true});
       if(!env.TMDB_API_KEY) return json({error:"TMDB_API_KEY secret is not configured"},500);
       if(url.pathname==="/api/eclipse/movies") return await browse(url,"movie",env.TMDB_API_KEY);
