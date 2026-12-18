@@ -30,7 +30,7 @@ async function hasSerieslySpanishDub(media:"movie"|"tv", item:any):Promise<boole
       try {
         const response=await fetch(url,{
           headers:{Accept:"text/html","User-Agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
-          signal:AbortSignal.timeout(6000),
+          signal:AbortSignal.timeout(5000),
           redirect:"follow"
         });
         if(!response.ok) continue;
@@ -55,7 +55,7 @@ async function hasSerieslySpanishDub(media:"movie"|"tv", item:any):Promise<boole
 
 async function filterSerieslyDubbed(items:any[],media:"movie"|"tv"):Promise<any[]> {
   const out:any[]=[];
-  const concurrency=3;
+  const concurrency=8;
   for(let i=0;i<items.length;i+=concurrency) {
     const batch=items.slice(i,i+concurrency);
     const checks=await Promise.all(batch.map(item=>hasSerieslySpanishDub(media,item)));
@@ -114,7 +114,7 @@ async function hasKnownOfficialProduction(media:"movie"|"tv",id:number|string,ke
 }
 async function filterKnownOfficialProductions(items:any[],media:"movie"|"tv",key:string):Promise<any[]> {
   const out:any[]=[];
-  const concurrency=6;
+  const concurrency=8;
   for(let i=0;i<items.length;i+=concurrency) {
     const batch=items.slice(i,i+concurrency);
     const checks=await Promise.all(batch.map(item=>hasKnownOfficialProduction(media,item.id,key)));
@@ -235,13 +235,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const cacheKey=path+"?"+p.toString()+"&local="+q.toString();
   const cached=cache.get(cacheKey);
   if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
-  // A logical Eclipse page is always 30 eligible titles. Re-scan from TMDB
-  // page 1 for stable page boundaries, extending the candidate window until
-  // we have enough titles after every local eligibility gate.
-  const targetCount=30;
-  const tmdbPagesPerBatch=1;
-  let nextTmdbPage=logicalPage;
-  let totalTmdbPages=logicalPage;
+  // A logical Eclipse page contains 30 eligible titles, not 30 raw TMDB
+  // candidates. Re-scan from TMDB page 1 so page boundaries remain stable,
+  // and continue across TMDB pages until this logical page is full.
+  const targetCount=logicalPage*30;
+  let nextTmdbPage=1;
+  let totalTmdbPages=1;
   let firstData:any=null;
   const eligible:any[]=[];
   async function filterCandidates(candidates:any[]):Promise<any[]> {
@@ -269,8 +268,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     // issuing separate detail calls for each filter and stays below the
     // Cloudflare Workers subrequest ceiling for a single 20-result TMDB page.
     const detailChecks:any[]=[];
-    for(let i=0;i<filtered.length;i+=3) {
-      const batch=filtered.slice(i,i+3);
+    for(let i=0;i<filtered.length;i+=8) {
+      const batch=filtered.slice(i,i+8);
       const checks=await Promise.all(batch.map(async(item:any)=>{
         try {
           const details=await tmdb("/"+media+"/"+item.id,new URLSearchParams({append_to_response:"keywords"}),key);
@@ -310,16 +309,26 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
       return language==="en" || language==="es" || serieslyIds.has(String(item.id));
     });
   }
-  // Keep each invocation bounded: one TMDB discovery page (20 candidates),
-  // one details request per candidate, and at most one Seriesly lookup each.
-  // Adaptive multi-page scans exceed the Workers subrequest allowance.
-  const batch=await Promise.all([tmdb(path,new URLSearchParams(p),key)]);
-  firstData=batch[0]||{results:[],total_pages:1,total_results:0};
-  totalTmdbPages=Number(firstData.total_pages||1);
-  eligible.push(...await filterCandidates(firstData.results||[]));
+  // Scan TMDB pages until enough titles survive every Eclipse filter.
+  // A 5-second Seriesly request timeout and parallel metadata checks prevent
+  // slow individual lookups from serially blocking the entire page.
+  while(nextTmdbPage<=totalTmdbPages && eligible.length<targetCount) {
+    const pageParams=new URLSearchParams(p);
+    pageParams.set("page",String(nextTmdbPage));
+    const pageData=await tmdb(path,pageParams,key);
+    if(!firstData) {
+      firstData=pageData||{results:[],total_pages:1,total_results:0};
+      totalTmdbPages=Math.max(1,Number(firstData.total_pages||1));
+    }
+    const candidates=Array.isArray(pageData?.results)?pageData.results:[];
+    if(!candidates.length) break;
+    eligible.push(...await filterCandidates(candidates));
+    nextTmdbPage++;
+  }
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
-  const data={...firstPage,results:eligible.slice(0,30),
-    total_pages:Number(firstPage.total_pages||1),
+  const logicalTotalPages=Math.max(1,Math.ceil(Number(firstPage.total_results||0)/30));
+  const data={...firstPage,results:eligible.slice((logicalPage-1)*30,logicalPage*30),
+    total_pages:logicalTotalPages,
     total_results:Number(firstPage.total_results||0)};
   let results=data.results;
   // Apply release-date ordering after all local eligibility filters as well,
@@ -333,7 +342,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     });
   }
   results=results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:20,tmdbPagesPerPage:1,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:nextTmdbPage-1,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
