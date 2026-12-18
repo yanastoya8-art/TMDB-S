@@ -71,20 +71,27 @@ function isAnime(item,details,media){
 }
 async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage,debugId){
   try{
-    const details=await tmdbDetails(media,item.id,env);
-    const origin=normalizeLanguage(details.original_language||item.original_language);
-    const countries=[...(item.origin_country||[]),...(details.production_countries||[]).map(c=>c.iso_3166_1||"")].map(c=>String(c).toUpperCase());
-    const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
     const included=(languageInclude||["en","es"]).map(normalizeLanguage);
     const excluded=(languageExclude||[]).map(normalizeLanguage);
-    const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
+    const itemOrigin=normalizeLanguage(item.original_language);
+    const nativeAllowedFromItem=!!ignoreLanguage||(included.includes(itemOrigin)&&!excluded.includes(itemOrigin));
     const spanishAllowed=!ignoreLanguage&&included.includes("es")&&!excluded.includes("es");
     const preferredCountries=(countryInclude||[]).map(x=>String(x).toUpperCase());
+    const itemCountries=(item.origin_country||[]).map(x=>String(x).toUpperCase());
+    const itemInPreferredCountry=!preferredCountries.length||itemCountries.some(c=>preferredCountries.includes(c));
+    // Reject foreign-language / out-of-region candidates before fetching full
+    // TMDB details when Seriesly cannot verify the Spanish-dub exception.
+    const needsEarlySeriesly=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
+    const earlySeriesly=needsEarlySeriesly?await hasSeriesly(media,item):false;
+    if(!nativeAllowedFromItem&&!earlySeriesly) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly) return {id:String(item.id),eligible:false};
+    const details=await tmdbDetails(media,item.id,env);
+    const origin=normalizeLanguage(details.original_language||item.original_language);
+    const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
+    const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
+    const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
+    const seriesly=earlySeriesly;
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
-    // Only spend a Seriesly lookup when the original language or origin
-    // country needs a dubbed-content exception.
-    const needsSeriesly=spanishAllowed&&(!nativeAllowed||(preferredCountries.length>0&&!originInPreferredCountry));
-    const seriesly=needsSeriesly?await hasSeriesly(media,item):false;
     const countryAllowed=!preferredCountries.length||originInPreferredCountry||seriesly;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
