@@ -241,10 +241,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // candidates. Re-scan from TMDB page 1 so page boundaries remain stable,
   // and continue across TMDB pages until this logical page is full.
   const targetCount=logicalPage*30;
-  let nextTmdbPage=1;
-  let totalTmdbPages=1;
-  let firstData:any=null;
-  const eligible:any[]=[];
   // Each scan-page request runs in an isolated filter Worker invocation.
   // That invocation fetches one TMDB discovery page and checks up to 20
   // candidates, keeping its own detail + Seriesly requests below 50.
