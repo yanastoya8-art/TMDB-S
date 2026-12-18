@@ -166,7 +166,7 @@ async function tmdb(path:string, params:URLSearchParams, key:string):Promise<any
   throw lastError||new Error("TMDB request failed after retries");
 }
 
-async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:ExecutionContext, env?:Env):Promise<Response> {
+async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:ExecutionContext, env?:Env, seed?:any):Promise<Response> {
   const q=requestUrl.searchParams;
   const page=Math.max(1,Math.min(500,Number(q.get("page")||1)));
   const upcoming=bool(q.get("upcoming"));
@@ -239,12 +239,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   edgeCacheUrl.searchParams.set("key",cacheKey);
   const edgeCacheRequest=new Request(edgeCacheUrl.toString());
   const cached=cache.get(cacheKey);
-  const prefetchNext=()=>{
+  const prefetchNext=(scanSeed?:any)=>{
     if(!ctx || page>=500 || q.get("_prefetch")==="1") return;
     const nextUrl=new URL(requestUrl.toString());
     nextUrl.searchParams.set("page",String(page+1));
     nextUrl.searchParams.set("_prefetch","1");
-    ctx.waitUntil((async()=>{try{await browse(nextUrl,media,key,undefined,env);}catch{/* best effort */}})());
+    ctx.waitUntil((async()=>{try{await browse(nextUrl,media,key,undefined,env,scanSeed);}catch{/* best effort */}})());
   };
   if(cached && cached.expires>Date.now()) {
     prefetchNext();
@@ -267,9 +267,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const MAX_TMDB_PAGES_PER_COUNTRY=48;
   const SHARD_WAVE_SIZE=12;
   const countries=countryInclude.length?[...countryInclude,""]:[""];
-  const cursors=countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
-  const eligible:any[]=[];
-  let totalRawResults=0, firstData:any=null, shardsScanned=0;
+  const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
+  const eligible:any[]=seed?.eligible || [];
+  let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   const debugInfo:any[]=[];
   while(new Set(eligible.map(item=>String(item.id))).size<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const jobs=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY)).slice(0,SHARD_WAVE_SIZE);
@@ -323,7 +323,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
-  prefetchNext();
+  prefetchNext({eligible:uniqueEligible,cursors,totalRawResults,firstData,shardsScanned});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
 }
 export default {
