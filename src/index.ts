@@ -65,12 +65,15 @@ async function filterSerieslyDubbed(items:any[],media:"movie"|"tv"):Promise<any[
   return out;
 }
 const MOVIE_GENRES: Record<string,string> = {
+  "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
   action:"28", adventure:"12", animation:"16", comedy:"35", crime:"80",
   documentary:"99", drama:"18", family:"10751", fantasy:"14", history:"36",
   horror:"27", music:"10402", musical:"10402", mystery:"9648", romance:"10749",
   "science fiction":"878", "tv movie":"10770", thriller:"53", war:"10752", western:"37"
 };
 const TV_GENRES: Record<string,string> = {
+  fantasy:"10765", "sci-fi":"10765", "sci fi":"10765", scifi:"10765",
+  "science fiction":"10765", "science-fiction":"10765",
   "action & adventure":"10759", action:"10759", adventure:"10759",
   animation:"16", comedy:"35", crime:"80", documentary:"99", drama:"18",
   family:"10751", kids:"10762", mystery:"9648", news:"10763", reality:"10764",
@@ -81,7 +84,7 @@ function genreIds(values:string[],media:"movie"|"tv"):string[] {
   const map=media==="movie"?MOVIE_GENRES:TV_GENRES;
   const ids:string[]=[];
   for(const raw of values) {
-    const name=raw.toLowerCase().replace(/[_-]/g," ").replace(/\\s+/g," ").trim();
+    const name=raw.toLowerCase().replace(/[_-]/g," ").replace(/\s+/g," ").trim();
     const id=map[name];
     if(!id) throw new Error("Unknown "+media+" genre: "+raw+". Use genre names, not TMDB IDs.");
     ids.push(id);
