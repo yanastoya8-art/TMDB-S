@@ -199,6 +199,21 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type"}});
+    if(request.method==="GET"&&url.pathname==="/debug-title"){
+      const media=url.searchParams.get("media")==="movie"?"movie":"tv";
+      const id=String(url.searchParams.get("id")||"");
+      if(!/^\\d+$/.test(id)) return Response.json({error:"Invalid ID"},{status:400});
+      try{
+        const details=await tmdbDetails(media,id,env);
+        const item={...details,genre_ids:(details.genres||[]).map(g=>g.id)};
+        const repelis=await hasRepelisSpanishDub(media,item);
+        const evaluation=await evaluate(item,media,env,[],[],["es"],[],"US",13,20,false);
+        return Response.json({id,repelis,evaluation,official:official(details),anime:isAnime(item,details,media),
+          original_language:details.original_language,genres:details.genres,production_companies:details.production_companies,
+          runtime:details.runtime,episode_run_time:details.episode_run_time,
+          release_date:details.release_date,content_ratings:details.content_ratings,release_dates:details.release_dates});
+      }catch(error){return Response.json({error:String(error)},{status:502});}
+    }
     if(request.method!=="POST") return Response.json({error:"Method not allowed"},{status:405});
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
