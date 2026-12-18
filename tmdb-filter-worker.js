@@ -157,7 +157,7 @@ export default {
     }
     if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
-    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage,body.debugId)));
+    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage,body.debugId)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
   }
 };
