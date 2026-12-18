@@ -31,8 +31,11 @@ async function hasSeriesly(media,item){
       .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
       .replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
     const pageTitle=normalizeTitle(text);
-    const title=normalizeTitle(item.name||item.title||item.original_name||item.original_title||"");
-    const available=!!title&&pageTitle.includes(title);
+    // Seriesly may display the localized or original title. Test every
+    // TMDB title variant instead of only the first non-empty field.
+    const titleCandidates=[item.name,item.original_name,item.title,item.original_title]
+      .map(normalizeTitle).filter(title=>title.length>=4);
+    const available=titleCandidates.some(title=>pageTitle.includes(title));
     serieslyCache.set(key,{available,expires:Date.now()+SERIESLY_TTL});
     return available;
   }catch{
