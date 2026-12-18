@@ -20,9 +20,9 @@ let repelisTvIndexCache=null;
 let repelisTvIndexPromise=null;
 function repelisIdsFromHtml(html,media){
   const ids=new Set();
-  for(const match of html.matchAll(/href\\s*=\\s*["']([^"']+)["']/gi)){
+  for(const match of html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)){
     const href=match[1];
-    const idMatch=media==="tv"?href.match(/\\/ver-serie\\/(\\d+)/i):href.match(/\\/ver-pelicula\\/(\\d+)/i);
+    const idMatch=media==="tv"?href.match(/\/ver-serie\/(\d+)/i):href.match(/\/ver-pelicula\/(\d+)/i);
     if(idMatch) ids.add(String(idMatch[1]));
   }
   return ids;
@@ -36,7 +36,7 @@ async function fetchRepelisCataloguePage(audio,page){
   });
   if(!response.ok) throw new Error("RepelisHD catalogue HTTP "+response.status);
   const html=(await response.text()).slice(0,2_000_000);
-  const pages=Number((html.match(/Página\\s+\\d+\\s+de\\s+(\\d+)/i)||[])[1]||1);
+  const pages=Number((html.match(/Página\s+\d+\s+de\s+(\d+)/i)||[])[1]||1);
   return {ids:repelisIdsFromHtml(html,"tv"),pages:Math.max(1,Math.min(12,pages))};
 }
 async function loadRepelisTvIndex(){
@@ -87,13 +87,13 @@ async function hasRepelisSpanishDub(media,item){
       return false;
     }
     const html=(await response.text()).slice(0,1_500_000);
-    const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
-      .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+    const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
+      .replace(/<style[\s\S]*?<\/style>/gi," ")
       .replace(/<[^>]*>/g," ")
       .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-      .replace(/&quot;/gi,'"').replace(/\\s+/g," ");
-    const languageBlock=(text.match(/Idiomas\\s*:\\s*([^<]{0,80})/i)||[])[1]||"";
-    const tags=languageBlock.toUpperCase().match(/\\b(?:LAT|CAST|CAS)\\b/g)||[];
+      .replace(/&quot;/gi,'"').replace(/\s+/g," ");
+    const languageBlock=(text.match(/Idiomas\s*:\s*([^<]{0,80})/i)||[])[1]||"";
+    const tags=languageBlock.toUpperCase().match(/\b(?:LAT|CAST|CAS)\b/g)||[];
     const available=tags.length>0;
     repelisCache.set(key,{available,expires:Date.now()+(available?REPELIS_TTL:60*1000)});
     return available;
