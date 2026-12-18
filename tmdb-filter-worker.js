@@ -54,12 +54,12 @@ function isAnime(item,details,media){
     .map(k=>String(k.name||"").toLowerCase());
   return ids.includes("16")&&(origin==="ja"||countries.includes("JP")||keywords.some(k=>/\\banime\\b|japanese animation|anime series|anime film/.test(k)));
 }
-async function evaluate(item,media,env){
+async function evaluate(item,media,env,countryExclude){
   try{
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase());
-    const countryBlocked=media==="movie"&&countries.some(c=>(item._countryExclude||[]).includes(c));
+    const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
     let seriesly=true;
     if(origin!=="en"&&origin!=="es") seriesly=await hasSeriesly(media,item);
     return {id:String(item.id),eligible:official(details)&&!isAnime(item,details,media)&&!countryBlocked&&seriesly};
@@ -74,7 +74,7 @@ export default {
     const media=body.media==="movie"?"movie":"tv";
     if(!env.TMDB_API_KEY)return Response.json({error:"TMDB_API_KEY secret is missing."},{status:500});
     if(!Array.isArray(body.items)||body.items.length>12)return Response.json({error:"Batch must contain 1-12 titles."},{status:400});
-    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env)));
+    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
   }
 };
