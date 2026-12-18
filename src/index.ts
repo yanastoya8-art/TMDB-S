@@ -181,7 +181,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   // Eclipse defaults: exclude documentary, news, reality, talk and musical
   // categories unless the caller explicitly supplies a different list.
   const excluded=csv(q.get("excludeCategories") ?? "documentary,news,reality,talk,musical");
-  const excludedIds=uniq([...genreIds(excluded,media),...genreExclude]);
+  const genreMap=media==="movie"?MOVIE_GENRES:TV_GENRES;
+  // Default category exclusions that do not exist for a media type are ignored.
+  const excludedIds=uniq([...excluded.map(name=>genreMap[name.toLowerCase().replace(/[_-]/g," ").trim()]).filter(Boolean),...genreExclude]);
   appendList(p,"without_genres",excludedIds,"|");
   const certCountry=q.get("certificationCountry")||"US";
   const minAge=q.get("minAgeRating") || "13";
