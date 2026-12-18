@@ -69,7 +69,7 @@ function isAnime(item,details,media){
   // origin/language or explicit anime metadata.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
-async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage){
+async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage,debugId){
   try{
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
@@ -97,8 +97,21 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
     const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
     const ageAllowed=selectedRating===undefined||selectedRating>=Number(minAgeRating||13);
-    return {id:String(item.id),eligible:official(details)&&!isAnime(item,details,media)&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly)&&ageAllowed};
+    const isOfficial=official(details), anime=isAnime(item,details,media);
+    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly)&&ageAllowed;
+    const debug=String(item.id)===String(debugId)?{id:item.id,name:item.name||item.title,origin,countries,
+      isOfficial,anime,countryBlocked,countryAllowed,nativeAllowed,seriesly,selectedRating,ageAllowed,
+      genres:item.genre_ids||[],productionCompanies:(details.production_companies||[]).map(c=>c.name),
+      ratings:ratingEntries,keywords:(media==="tv"?(details.keywords?.results||[]):(details.keywords?.keywords||[])).map(k=>k.name)}:undefined;
+    return {id:String(item.id),eligible,...(debug?{debug}:{})};
   }catch{return {id:String(item.id),eligible:false};}
+}
+function obviouslyAnime(item,media){
+  if(media!=="tv") return false;
+  const genres=(item.genre_ids||[]).map(Number);
+  const language=normalizeLanguage(item.original_language);
+  const countries=(item.origin_country||[]).map(x=>String(x).toUpperCase());
+  return genres.includes(16)&&(["ja","zh","ko"].includes(language)||countries.some(c=>["JP","CN","KR"].includes(c)));
 }
 export default {
   async fetch(request,env){
@@ -124,10 +137,10 @@ export default {
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
-        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
+        const results=await Promise.all(items.map(item=>obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage,body.debugId)));
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
-          results:items.filter(item=>eligibleIds.has(String(item.id)))},
+          results:items.filter(item=>eligibleIds.has(String(item.id))),debug:results.filter(v=>v.debug).map(v=>v.debug)},
           {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
       }catch(error){
         return Response.json({error:error instanceof Error?error.message:"Scan shard failed"},{status:502});
@@ -135,7 +148,7 @@ export default {
     }
     if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
-    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
+    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage,body.debugId)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
   }
 };
