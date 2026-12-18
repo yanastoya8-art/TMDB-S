@@ -191,7 +191,16 @@ export default {
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
-        const results=await Promise.all(items.map(item=>obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage,body.debugId)));
+        const results=[];
+      // Bound detail/Seriesly fan-out per shard. Twelve page shards can run
+      // together without flooding TMDB with hundreds of simultaneous requests.
+      for(let offset=0;offset<items.length;offset+=5){
+        const batch=await Promise.all(items.slice(offset,offset+5).map(item=>
+          obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
+          evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage,body.debugId)
+        ));
+        results.push(...batch);
+      }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
           results:items.filter(item=>eligibleIds.has(String(item.id))),debug:results.filter(v=>v.debug).map(v=>v.debug)},
