@@ -3,7 +3,7 @@ const cache=new Map();
 const serieslyCache=new Map();
 const SERIESLY_TTL=6*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
-function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 async function tmdbDetails(media,id,env){
   const key=media+":"+id, cached=cache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.value;
@@ -27,9 +27,9 @@ async function hasSeriesly(media,item){
     });
     if(!response.ok) return false;
     const html=(await response.text()).slice(0,1_500_000);
-    const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ").replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+    const text=html.replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ")
       .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-      .replace(/&quot;/gi,'"').replace(/\\s+/g," ").toLowerCase();
+      .replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
     const pageTitle=normalizeTitle(text);
     const title=normalizeTitle(item.name||item.title||item.original_name||item.original_title||"");
     const available=!!title&&pageTitle.includes(title);
@@ -52,7 +52,7 @@ function isAnime(item,details,media){
   const origin=normalizeLanguage(details.original_language||item.original_language);
   const keywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
     .map(k=>String(k.name||"").toLowerCase());
-  return ids.includes("16")&&(origin==="ja"||countries.includes("JP")||keywords.some(k=>/\\banime\\b|japanese animation|anime series|anime film/.test(k)));
+  return ids.includes("16")&&(origin==="ja"||countries.includes("JP")||keywords.some(k=>/\banime\b|japanese animation|anime series|anime film/.test(k)));
 }
 async function evaluate(item,media,env,countryExclude){
   try{
