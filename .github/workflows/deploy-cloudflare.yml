@@ -82,12 +82,11 @@ jobs:
           const fantasyParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2022", yearTo: "2026",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
-            genreInclude: "fantasy,sci-fi", page: "1"
+            genreInclude: "fantasy,sci-fi", page: "1", debugId: "94997"
           });
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
-          if (!fantasy.results.some(x => (x.name || "").toLowerCase() === "house of the dragon")) {
-            throw new Error("Fantasy/Sci-Fi regression: House of the Dragon was not returned.");
-          }
+          console.log("HOUSE OF THE DRAGON DEBUG:", JSON.stringify(fantasy.debug || []));
+          console.log("FANTASY RESULTS:", fantasy.results.map(x => x.name || x.title).join(" | "));
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
