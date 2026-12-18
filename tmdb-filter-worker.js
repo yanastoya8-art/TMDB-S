@@ -47,12 +47,24 @@ function official(details){
   });
 }
 function isAnime(item,details,media){
-  const ids=(item.genre_ids||[]).map(String);
-  const countries=(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase());
+  const genreIds=new Set([
+    ...(item.genre_ids||[]).map(String),
+    ...(details.genres||[]).map(g=>String(g.id))
+  ]);
+  const isAnimation=genreIds.has("16");
+  const countries=[
+    ...(item.origin_country||[]),
+    ...(details.origin_country||[]),
+    ...(details.production_countries||[]).map(c=>c.iso_3166_1||"")
+  ].map(c=>String(c).toUpperCase());
   const origin=normalizeLanguage(details.original_language||item.original_language);
   const keywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
     .map(k=>String(k.name||"").toLowerCase());
-  return ids.includes("16")&&(origin==="ja"||countries.includes("JP")||keywords.some(k=>/\banime\b|japanese animation|anime series|anime film/.test(k)));
+  const animeKeyword=keywords.some(k=>/\banime\b|japanese animation|anime series|anime film|animation from japan/.test(k));
+  // Japanese origin is read from both TV origin_country and movie production
+  // countries. Do not classify all animation as anime: require a Japanese
+  // origin/language or explicit anime metadata.
+  return animeKeyword || (isAnimation && (origin==="ja"||countries.includes("JP")));
 }
 async function evaluate(item,media,env,countryExclude){
   try{
