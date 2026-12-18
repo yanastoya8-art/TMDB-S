@@ -21,7 +21,7 @@ async function hasRepelisSpanishDub(media,item){
   const cached=repelisCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
   // RepelisHD detail routes use the matching TMDB ID, so no fuzzy title
-  // matching is needed. Either LAT (Latino) or CAST (Castellano) is sufficient.
+  // matching is needed. Either LAT (Latino) or CAS/CAST (Castellano) is sufficient.
   const route=media==="tv"?"ver-serie":"ver-pelicula";
   try{
     const response=await fetch("https://www1.repelishd.ws/"+route+"/"+encodeURIComponent(String(item.id)),{
