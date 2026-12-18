@@ -12,20 +12,21 @@ const serieslyCache = new Map<string,{expires:number; available:boolean}>();
 const SERIESLY_TTL = 6 * 60 * 60_000;
 
 async function hasSerieslySpanishDub(media:"movie"|"tv", item:any):Promise<boolean> {
-  const id=item.id;\n  const key=media+":"+String(id);
+  const id=item.id;
+  const key=media+":"+String(id);
   const cached=serieslyCache.get(key);
   if(cached && cached.expires>Date.now()) return cached.available;
   try {
     const title=String(item.name||item.title||item.original_name||item.original_title||"").trim();
     if(!title) return false;
     const route=media==="tv"?"serie":"pelicula";
-    const slug=title.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+    const slug=title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
     const urls=[
       "https://seriesly.online/"+route+"/"+encodeURIComponent(String(id)),
       "https://seriesly.online/"+route+"/"+slug,
       "https://seriesly.online/?s="+encodeURIComponent(title)
     ];
-    const normalizedTitle=title.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+    const normalizedTitle=title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
     let available=false;
     for(const url of urls) {
       try {
@@ -36,11 +37,11 @@ async function hasSerieslySpanishDub(media:"movie"|"tv", item:any):Promise<boole
         });
         if(!response.ok) continue;
         const html=(await response.text()).slice(0,1_500_000);
-        const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
-          .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+        const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
+          .replace(/<style[\s\S]*?<\/style>/gi," ")
           .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-          .replace(/&quot;/gi,'"').replace(/\\s+/g," ").toLowerCase();
-        const normalizedPage=text.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]+/g," ");
+          .replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
+        const normalizedPage=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ");
         if(normalizedPage.includes(normalizedTitle)) { available=true; break; }
       } catch { /* try the next Seriesly lookup form */ }
     }
