@@ -270,7 +270,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
         const countries=(details.production_countries||[]).map((country:any)=>String(country.iso_3166_1||"").toUpperCase());
         const origin=normalizeLanguage(details.original_language||item.original_language||"");
         return origin==="ja" || countries.includes("JP")
-          || keywords.some((name:string)=>/\\banime\\b|japanese animation|anime series|anime film/.test(name));
+          || keywords.some((name:string)=>/\banime\b|japanese animation|anime series|anime film/.test(name));
       } catch { return false; }
     }));
     filtered=filtered.filter((item:any,index:number)=>!animeChecks[index]);
