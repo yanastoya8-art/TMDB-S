@@ -281,3 +281,12 @@ curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&lang
 ```
 
 Genre include is deliberately OR-based: a title may match any selected include genre. Language and country are separate dimensions: language uses `original_language` (defaults to English or Spanish); country uses production origin. TMDB does not expose a universal verified/unverified production flag, so production-company include/exclude uses TMDB company IDs; an explicit trusted-company allowlist is needed to enforce an “official production only” policy.
+
+
+### Browser filter tester
+
+Open the tester at the root of your deployed Worker:
+
+`https://YOUR-WORKER.workers.dev/`
+
+The tester lets you change media type, sorting, year, rating, runtime, genres, original languages, production countries, production companies, certification, and upcoming mode. It displays posters and pages through the same Eclipse endpoints. Eclipse pages return up to 30 titles by combining two TMDB discovery pages (TMDB itself returns at most 20 per discovery request).
