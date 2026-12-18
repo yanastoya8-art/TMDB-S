@@ -1,0 +1,151 @@
+export interface Env { TMDB_API_KEY: string }
+
+const CORS: Record<string,string> = {
+  "Access-Control-Allow-Origin":"*",
+  "Access-Control-Allow-Methods":"GET,HEAD,OPTIONS",
+  "Access-Control-Allow-Headers":"*",
+  "Cache-Control":"no-store"
+};
+const cache = new Map<string,{expires:number; body:string; status:number}>();
+const TTL = 5 * 60_000;
+const GENRES: Record<string,string> = {
+  documentary:"99", news:"10763", reality:"10764", talk:"10767",
+  musical:"10402"
+};
+const json = (data:unknown,status=200) => new Response(JSON.stringify(data),{status,headers:{...CORS,"Content-Type":"application/json"}});
+const csv = (v:string|null) => (v||"").split(/[|,]/).map(x=>x.trim()).filter(Boolean);
+const bool = (v:string|null) => v === "1" || v === "true";
+const num = (v:string|null) => v == null || v === "" ? undefined : Number(v);
+const uniq = (xs:string[]) => [...new Set(xs)];
+function appendList(params:URLSearchParams,key:string,values:string[],separator="|") {
+  if(values.length) params.set(key,uniq(values).join(separator));
+}
+function normalizeLanguage(v:string) {
+  return v.trim().toLowerCase().replace("_","-").split("-")[0];
+}
+function certRank(media:string, cert:string):number {
+  const value=cert.trim().toUpperCase().replace(/\s/g,"");
+  const movie=["G","TV-Y","TV-G","PG","TV-PG","PG-13","TV-14","R","TV-MA","NC-17"];
+  const tv=["TV-Y","TV-G","TV-PG","TV-14","TV-MA"];
+  const list=media==="tv"?tv:movie;
+  const i=list.indexOf(value);
+  return i<0?-1:i;
+}
+async function tmdb(path:string, params:URLSearchParams, key:string):Promise<any> {
+  const p=new URLSearchParams(params); p.set("api_key",key);
+  const r=await fetch("https://api.themoviedb.org/3"+path+"?"+p.toString(),{headers:{Accept:"application/json"}});
+  const body=await r.text();
+  if(!r.ok) throw new Error("TMDB "+r.status+": "+body.slice(0,300));
+  return JSON.parse(body);
+}
+async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Response> {
+  const q=requestUrl.searchParams;
+  const page=Math.max(1,Math.min(500,Number(q.get("page")||1)));
+  const upcoming=bool(q.get("upcoming"));
+  const p=new URLSearchParams({include_adult:"false",include_video:"false",page:String(page),sort_by:q.get("sort_by")||"popularity.desc"});
+  const yearFrom=num(q.get("yearFrom")) ?? 1994;
+  const yearTo=num(q.get("yearTo"));
+  if(yearFrom!==undefined) p.set(media==="movie"?"primary_release_date.gte":"first_air_date.gte",String(yearFrom)+"-01-01");
+  if(yearTo!==undefined) p.set(media==="movie"?"primary_release_date.lte":"first_air_date.lte",String(yearTo)+"-12-31");
+  const minRating=upcoming?undefined:num(q.get("minRating")) ?? 6;
+  if(minRating!==undefined) p.set("vote_average.gte",String(minRating));
+  const minVotes=num(q.get("minVotes")); if(minVotes!==undefined) p.set("vote_count.gte",String(minVotes));
+  const minRuntime=num(q.get("minRuntime")) ?? 20;
+  p.set("with_runtime.gte",String(minRuntime));
+  const genreInclude=csv(q.get("genreInclude"));
+  const genreExclude=csv(q.get("genreExclude"));
+  appendList(p,"with_genres",genreInclude,"|"); // OR: any selected include genre
+  appendList(p,"without_genres",genreExclude,"|");
+  const languageInclude=upcoming?[]:csv(q.get("languageInclude")).map(normalizeLanguage);
+  const languageExclude=upcoming?[]:csv(q.get("languageExclude")).map(normalizeLanguage);
+  // TMDB discover accepts one original_language; multi-select and exclusion are
+  // applied to the returned page below so language remains independent of country.
+  const countryInclude=csv(q.get("countryInclude")).map(x=>x.toUpperCase());
+  const countryExclude=csv(q.get("countryExclude")).map(x=>x.toUpperCase());
+  appendList(p,"with_origin_country",countryInclude,"|");
+  const companyInclude=csv(q.get("productionInclude"));
+  const companyExclude=csv(q.get("productionExclude"));
+  appendList(p,"with_companies",companyInclude,"|");
+  appendList(p,"without_companies",companyExclude,"|");
+  const certCountry=q.get("certificationCountry")||"US";
+  const minAge=q.get("minAgeRating");
+  if(minAge && !upcoming) {
+    p.set("certification_country",certCountry);
+    // TMDB's ordered certification values differ by media. This supports
+    // common US rating floors; callers may pass a native certification.lte.
+    const nativeLte=q.get("certificationLte");
+    if(nativeLte) p.set("certification.lte",nativeLte);
+    else p.set("certification.lte",media==="tv"?"TV-14":"PG-13");
+  }
+  const dateField=media==="movie"?"primary_release_date":"first_air_date";
+  if(upcoming) {
+    const today=new Date().toISOString().slice(0,10);
+    p.delete("vote_average.gte");
+    p.set(dateField+".gte",today);
+    p.set("sort_by",q.get("sort_by")||dateField+".asc");
+  }
+  const path="/discover/"+media;
+  const cacheKey=path+"?"+p.toString()+"&local="+q.toString();
+  const cached=cache.get(cacheKey);
+  if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
+  const data=await tmdb(path,p,key);
+  const excluded=csv(q.get("excludeCategories")||"");
+  const excludedIds=uniq([...excluded.map(x=>GENRES[x.toLowerCase()]).filter(Boolean),...genreExclude]);
+  let results=(data.results||[]).filter((item:any)=>{
+    const ids=(item.genre_ids||[]).map(String);
+    if(excludedIds.some(id=>ids.includes(id))) return false;
+    if(languageInclude.length && !languageInclude.includes(normalizeLanguage(item.original_language||""))) return false;
+    if(languageExclude.includes(normalizeLanguage(item.original_language||""))) return false;
+    if(countryExclude.length && countryExclude.includes(String(item.origin_country?.[0]||"").toUpperCase())) return false;
+    if(countryInclude.length && !(item.origin_country||[]).some((c:string)=>countryInclude.includes(c.toUpperCase()))) return false;
+    if(companyInclude.length || companyExclude.length) {
+      // Discover results do not consistently expose production companies.
+      // TMDB company filters above are authoritative; no client-side guessing.
+    }
+    const minY=num(q.get("yearFrom")) ?? 1994;
+    const date=String(item[media==="movie"?"release_date":"first_air_date"]||"");
+    if(date && Number(date.slice(0,4))<minY) return false;
+    const maxY=num(q.get("yearTo")); if(maxY!==undefined && date && Number(date.slice(0,4))>maxY) return false;
+    if(!upcoming && minRating!==undefined && Number(item.vote_average||0)<minRating) return false;
+    return true;
+  });
+  const result={...data,results,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true}};
+  const body=JSON.stringify(result);
+  cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
+  return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
+}
+export default {
+  async fetch(request:Request,env:Env):Promise<Response> {
+    if(request.method==="OPTIONS") return new Response(null,{headers:CORS});
+    if(request.method!=="GET" && request.method!=="HEAD") return json({error:"Method not allowed"},405);
+    const url=new URL(request.url);
+    try {
+      if(url.pathname==="/health") return json({ok:true,service:"tmdb-proxy",filterApi:true});
+      if(!env.TMDB_API_KEY) return json({error:"TMDB_API_KEY secret is not configured"},500);
+      if(url.pathname==="/api/eclipse/movies") return await browse(url,"movie",env.TMDB_API_KEY);
+      if(url.pathname==="/api/eclipse/tv") return await browse(url,"tv",env.TMDB_API_KEY);
+      let apiPath=url.pathname;
+      const prefix=apiPath.match(/^\/tmdb(\/.*)?$/);
+      if(prefix) apiPath=prefix[1]||"/";
+      if(apiPath.startsWith("/image/")) {
+        const image=await fetch("https://image.tmdb.org"+apiPath.slice(6)+url.search);
+        return new Response(image.body,{status:image.status,headers:{...CORS,"Content-Type":image.headers.get("content-type")||"image/jpeg","Cache-Control":"public, max-age=86400"}});
+      }
+      const params=new URLSearchParams(url.searchParams);
+      params.delete("debug");
+      const key=params.get("api_key")||env.TMDB_API_KEY;
+      params.delete("api_key");
+      const debug=url.searchParams.get("debug")==="1";
+      if(debug) return json({debug_tmdb_url:"https://api.themoviedb.org/3"+apiPath+"?"+params.toString()+"&api_key=***",api_path:apiPath});
+      const cacheKey=apiPath+"?"+params.toString();
+      const cached=cache.get(cacheKey);
+      if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
+      const data=await tmdb(apiPath,params,key);
+      const body=JSON.stringify(data);
+      cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
+      return new Response(body,{headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
+    } catch(error) {
+      return json({error:error instanceof Error?error.message:"Unexpected proxy error"},502);
+    }
+  }
+};
