@@ -206,7 +206,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     return lang!=="en" && lang!=="es";
   });
   const serieslyEligible=await filterSerieslyDubbed(needsSeriesly,media);
-  results=[...nativeAudioEligible,...serieslyEligible].slice(0,30);
+  const serieslyIds=new Set(serieslyEligible.map((item:any)=>String(item.id)));
+  results=results.filter((item:any)=>{
+    const lang=normalizeLanguage(item.original_language||"");
+    return lang==="en" || lang==="es" || serieslyIds.has(String(item.id));
+  }).slice(0,30);
   const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,serieslySpanishDubGate:true}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
