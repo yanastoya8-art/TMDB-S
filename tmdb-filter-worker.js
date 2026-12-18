@@ -22,30 +22,44 @@ async function hasSeriesly(media,item){
   const key=media+":"+item.id,cached=serieslyCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
   const route=media==="tv"?"serie":"pelicula";
+  const titleCandidates=[item.name,item.original_name,item.title,item.original_title]
+    .map(normalizeTitle).filter(title=>title.length>=4);
+  const title=String(item.name||item.title||item.original_name||item.original_title||"").trim();
+  if(!titleCandidates.length) return false;
+  const urls=[
+    "https://seriesly.online/"+route+"/"+encodeURIComponent(String(item.id)),
+    "https://seriesly.online/buscar?q="+encodeURIComponent(title),
+    "https://seriesly.online/search?q="+encodeURIComponent(title),
+    "https://seriesly.online/?s="+encodeURIComponent(title)
+  ];
   try{
-    const response=await fetch("https://seriesly.online/"+route+"/"+encodeURIComponent(String(item.id)),{
-      headers:{accept:"text/html","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
-      signal:AbortSignal.timeout(4500),redirect:"follow"
-    });
-    if(!response.ok) return false;
-    const html=(await response.text()).slice(0,1_500_000);
-    const text=html.replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ")
-      .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-      .replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
-    const pageTitle=normalizeTitle(text);
-    // Seriesly may display the localized or original title. Test every
-    // TMDB title variant instead of only the first non-empty field.
-    const titleCandidates=[item.name,item.original_name,item.title,item.original_title]
-      .map(normalizeTitle).filter(title=>title.length>=4);
-    const available=titleCandidates.some(title=>pageTitle.includes(title));
-    serieslyCache.set(key,{available,expires:Date.now()+SERIESLY_TTL});
-    return available;
+    for(const target of urls){
+      let response;
+      try{
+        response=await fetch(target,{
+          headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
+          signal:AbortSignal.timeout(4500),redirect:"follow"
+        });
+      }catch{continue;}
+      if(!response.ok) continue;
+      const html=(await response.text()).slice(0,2_000_000);
+      const normalized=normalizeTitle(html.replace(/<script[\s\S]*?<\/script>/gi," ")
+        .replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]*>/g," ")
+        .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
+        .replace(/&quot;/gi,'"'));
+      const canonical=normalizeTitle((html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)/i)||[])[1]||"");
+      if(titleCandidates.some(candidate=>normalized.includes(candidate)||canonical.includes(candidate))){
+        serieslyCache.set(key,{available:true,expires:Date.now()+SERIESLY_TTL});
+        return true;
+      }
+    }
+    serieslyCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+    return false;
   }catch{
     serieslyCache.set(key,{available:false,expires:Date.now()+5*60*1000});
     return false;
   }
 }
-
 function official(details){
   return (details.production_companies||[]).some(c=>{
     const name=String(c?.name||"").trim().toLowerCase(),id=Number(c?.id);
