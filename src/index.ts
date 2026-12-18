@@ -7,6 +7,7 @@ const CORS: Record<string,string> = {
   "Cache-Control":"no-store"
 };
 const cache = new Map<string,{expires:number; body:string; status:number}>();
+const inFlightPrefetch = new Map<string,Promise<Response>>();
 const edgeCache = (globalThis as any).caches?.default;
 const CACHE_VERSION = "catalogue-v6-repelis-lat-cast";
 const TTL = 5 * 60_000;
@@ -112,7 +113,7 @@ async function tmdb(path:string, params:URLSearchParams, key:string):Promise<any
   throw lastError||new Error("TMDB request failed after retries");
 }
 
-async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:ExecutionContext, env?:Env, seed?:any):Promise<Response> {
+async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:ExecutionContext, env?:Env, seed?:any, prefetchExecution=false):Promise<Response> {
   const q=requestUrl.searchParams;
   const page=Math.max(1,Math.min(500,Number(q.get("page")||1)));
   const upcoming=bool(q.get("upcoming"));
@@ -185,12 +186,33 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   edgeCacheUrl.searchParams.set("key",cacheKey);
   const edgeCacheRequest=new Request(edgeCacheUrl.toString());
   const cached=cache.get(cacheKey);
+  if(!prefetchExecution){
+    const pending=inFlightPrefetch.get(cacheKey);
+    if(pending){
+      try{
+        const warmed=await pending;
+        const warmedBody=await warmed.clone().text();
+        return new Response(warmedBody,{status:warmed.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"PREFETCH-HIT"}});
+      }catch{/* fall through and perform the request normally */}
+    }
+  }
   const prefetchNext=(scanSeed?:any)=>{
     if(!ctx || page>=500 || q.get("_prefetch")==="1") return;
     const nextUrl=new URL(requestUrl.toString());
     nextUrl.searchParams.set("page",String(page+1));
     nextUrl.searchParams.set("_prefetch","1");
-    ctx.waitUntil((async()=>{try{await browse(nextUrl,media,key,undefined,env,scanSeed);}catch{/* best effort */}})());
+    const nextPage=page+1;
+    const nextParams=new URLSearchParams(p);
+    nextParams.set("page",String(nextPage));
+    const nextLocalQuery=new URLSearchParams(nextUrl.searchParams);
+    nextLocalQuery.delete("_prefetch");
+    const nextCacheKey=CACHE_VERSION+":"+path+"?"+nextParams.toString()+"&local="+nextLocalQuery.toString();
+    if(cache.has(nextCacheKey)||inFlightPrefetch.has(nextCacheKey)) return;
+    const pending=browse(nextUrl,media,key,undefined,env,scanSeed,true);
+    inFlightPrefetch.set(nextCacheKey,pending);
+    ctx.waitUntil(pending.finally(()=>{
+      if(inFlightPrefetch.get(nextCacheKey)===pending) inFlightPrefetch.delete(nextCacheKey);
+    }));
   };
   if(cached && cached.expires>Date.now()) {
     prefetchNext();
