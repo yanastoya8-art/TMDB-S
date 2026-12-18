@@ -334,7 +334,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     nextUrl.searchParams.set("page",String(page+1));
     nextUrl.searchParams.set("_prefetch","1");
     ctx.waitUntil((async()=>{
-      try { await browse(nextUrl,media,key); } catch { /* prefetch is best effort */ }
+      try { await browse(nextUrl,media,key,undefined,env); } catch { /* prefetch is best effort */ }
     })());
   }
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
