@@ -76,6 +76,7 @@ async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
           const offer=text.match(/(?:cc\s*)?(?:4k|hd|sd)?[^.]{0,180}?\d+\s*(?:season|episodes?)\s*-\s*\d+\s*min\s*-\s*([a-z,() ]{10,500}?)\s*(?:subscription|bundle)/i);
           if(offer) evidence=offer[1];
         }
+        if(!evidence) continue;
         const available=(allowed.includes("en")&&/\benglish\b/.test(evidence))||
           (allowed.includes("es")&&/\bspanish\b/.test(evidence));
         justwatchCache.set(key,{available,expires:Date.now()+6*60*60*1000});
