@@ -8,3 +8,7 @@ enabled = true
 [assets]
 directory = "./public"
 binding = "ASSETS"
+
+[[services]]
+binding = "TMDB_FILTER_SERVICE"
+service = "tmdb-filter-s"
