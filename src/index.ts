@@ -1,4 +1,4 @@
-export interface Env { TMDB_API_KEY: string; ASSETS: Fetcher }
+export interface Env { TMDB_API_KEY: string; ASSETS: Fetcher; TMDB_FILTER_SERVICE: Fetcher }
 
 const CORS: Record<string,string> = {
   "Access-Control-Allow-Origin":"*",
@@ -165,7 +165,7 @@ async function tmdb(path:string, params:URLSearchParams, key:string):Promise<any
   throw lastError||new Error("TMDB request failed after retries");
 }
 
-async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:ExecutionContext):Promise<Response> {
+async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:ExecutionContext, env?:Env):Promise<Response> {
   const q=requestUrl.searchParams;
   const page=Math.max(1,Math.min(500,Number(q.get("page")||1)));
   const upcoming=bool(q.get("upcoming"));
@@ -265,56 +265,34 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       if(!upcoming && minRating!==undefined && Number(item.vote_average||0)<minRating) return false;
       return true;
     });
-    // One TMDB details request per candidate combines production provenance,
-    // anime classification and movie production-country checks. This avoids
-    // issuing separate detail calls for each filter and stays below the
-    // Cloudflare Workers subrequest ceiling for a single 20-result TMDB page.
-    const detailChecks:any[]=[];
-    for(let i=0;i<filtered.length;i+=8) {
-      const batch=filtered.slice(i,i+8);
-      const checks=await Promise.all(batch.map(async(item:any)=>{
-        try {
-          const details=await tmdb("/"+media+"/"+item.id,new URLSearchParams({append_to_response:"keywords"}),key);
-          const companies=Array.isArray(details.production_companies)?details.production_companies:[];
-          const official=companies.some((company:any)=>{
-            const name=String(company?.name||"").trim().toLowerCase();
-            const companyId=Number(company?.id);
-            return !!name && Number.isSafeInteger(companyId) && companyId>0
-              && !/(unknown|unofficial|fan[ -]?made|fan[ -]?film|non[ -]?official)/i.test(name);
-          });
-          const keywordData=media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]);
-          const keywords=keywordData.map((keyword:any)=>String(keyword.name||"").toLowerCase());
-          const countries=(details.production_countries||[]).map((country:any)=>String(country.iso_3166_1||"").toUpperCase());
-          const origin=normalizeLanguage(details.original_language||item.original_language||"");
-          const anime=(item.genre_ids||[]).map(String).includes("16")
-            && (origin==="ja" || countries.includes("JP")
-              || keywords.some((name:string)=>/\\banime\\b|japanese animation|anime series|anime film/.test(name)));
-          const countryBlocked=media==="movie" && countries.some((country:string)=>countryExclude.includes(country));
-          return {id:String(item.id),official,anime,countryBlocked};
-        } catch { return {id:String(item.id),official:false,anime:false,countryBlocked:true}; }
+    if(!env?.TMDB_FILTER_SERVICE) throw new Error("TMDB_FILTER_SERVICE binding is missing.");
+    const verdicts:any[]=[];
+    // One service-binding call handles up to 12 titles. The subworker performs
+    // TMDB detail/keyword and Seriesly lookups under its own subrequest budget.
+    for(let i=0;i<filtered.length;i+=12) {
+      const batch=filtered.slice(i,i+12);
+      const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/batch",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({media,items:batch})
       }));
-      detailChecks.push(...checks);
+      if(!response.ok) throw new Error("TMDB filter subworker HTTP "+response.status);
+      const payload:any=await response.json();
+      verdicts.push(...(Array.isArray(payload.results)?payload.results:[]));
     }
-    const detailById=new Map(detailChecks.map((entry:any)=>[entry.id,entry]));
+    const byId=new Map(verdicts.map((v:any)=>[String(v.id),v]));
     filtered=filtered.filter((item:any)=>{
-      const detail=detailById.get(String(item.id));
-      return !!detail?.official && !detail.anime && !detail.countryBlocked;
+      const v:any=byId.get(String(item.id));
+      return !!v?.eligible;
     });
-    const needsSeriesly=filtered.filter((item:any)=>{
-      const language=normalizeLanguage(item.original_language||"");
-      return language!=="en" && language!=="es";
-    });
-    const serieslyEligible=await filterSerieslyDubbed(needsSeriesly,media);
-    const serieslyIds=new Set(serieslyEligible.map((item:any)=>String(item.id)));
-    return filtered.filter((item:any)=>{
-      const language=normalizeLanguage(item.original_language||"");
-      return language==="en" || language==="es" || serieslyIds.has(String(item.id));
-    });
+    return filtered;
   }
-  // Scan TMDB pages until enough titles survive every Eclipse filter.
-  // A 5-second Seriesly request timeout and parallel metadata checks prevent
-  // slow individual lookups from serially blocking the entire page.
-  while(nextTmdbPage<=totalTmdbPages && eligible.length<targetCount) {
+  // Gather raw TMDB candidates first, then send them to the dedicated
+  // filter subworker in batches. This avoids per-title detail/Seriesly
+  // subrequests in the catalogue Worker and stays below its 50-subrequest cap.
+  const rawCandidates:any[]=[];
+  const MAX_TMDB_PAGES_PER_REQUEST=12;
+  while(nextTmdbPage<=totalTmdbPages && eligible.length+rawCandidates.length<targetCount*4
+        && nextTmdbPage<=MAX_TMDB_PAGES_PER_REQUEST) {
     const pageParams=new URLSearchParams(p);
     pageParams.set("page",String(nextTmdbPage));
     const pageData=await tmdb(path,pageParams,key);
@@ -324,9 +302,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }
     const candidates=Array.isArray(pageData?.results)?pageData.results:[];
     if(!candidates.length) break;
-    eligible.push(...await filterCandidates(candidates));
+    rawCandidates.push(...candidates);
     nextTmdbPage++;
   }
+  eligible.push(...await filterCandidates(rawCandidates));
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const logicalTotalPages=Math.max(1,Math.ceil(Number(firstPage.total_results||0)/30));
   const data={...firstPage,results:eligible.slice((logicalPage-1)*30,logicalPage*30),
@@ -373,8 +352,8 @@ export default {
       }
       if(url.pathname==="/health") return json({ok:true,service:"tmdb-proxy",filterApi:true});
       if(!env.TMDB_API_KEY) return json({error:"TMDB_API_KEY secret is not configured"},500);
-      if(url.pathname==="/api/eclipse/movies") return await browse(url,"movie",env.TMDB_API_KEY,ctx);
-      if(url.pathname==="/api/eclipse/tv") return await browse(url,"tv",env.TMDB_API_KEY,ctx);
+      if(url.pathname==="/api/eclipse/movies") return await browse(url,"movie",env.TMDB_API_KEY,ctx,env);
+      if(url.pathname==="/api/eclipse/tv") return await browse(url,"tv",env.TMDB_API_KEY,ctx,env);
       let apiPath=url.pathname;
       const prefix=apiPath.match(/^\/tmdb(\/.*)?$/);
       if(prefix) apiPath=prefix[1]||"/";
