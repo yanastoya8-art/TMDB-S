@@ -51,3 +51,14 @@ Open the tester at the root of your deployed Worker:
 `https://YOUR-WORKER.workers.dev/`
 
 The tester lets you change media type, sorting, year, rating, runtime, genres, original languages, production countries, certification, and upcoming mode. Genre filters accept readable genre names; production verification is automatic. It displays posters and pages through the same Eclipse endpoints. Eclipse pages return up to 30 titles by combining two TMDB discovery pages (TMDB itself returns at most 20 per discovery request).
+
+
+### TV anime separation
+
+The TV endpoint excludes anime using TMDB animation genre metadata, TV
+`origin_country`, movie production countries, original language, and explicit
+anime keywords. Japanese, Chinese, and Korean animation is routed out of the
+ordinary TV results; Western animation remains eligible when it passes the
+normal content filters. Seriesly eligibility checks both localized and
+original TMDB title variants to avoid false negatives when its page displays
+a different title.
