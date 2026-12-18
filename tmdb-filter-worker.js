@@ -79,11 +79,13 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const excluded=(languageExclude||[]).map(normalizeLanguage);
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const spanishAllowed=!ignoreLanguage&&included.includes("es")&&!excluded.includes("es");
-    // A foreign-language title may qualify through Seriesly even when its
-    // origin country is outside the user's preferred-country list.
-    const seriesly=spanishAllowed?await hasSeriesly(media,item):false;
     const preferredCountries=(countryInclude||[]).map(x=>String(x).toUpperCase());
-    const countryAllowed=!preferredCountries.length||countries.some(c=>preferredCountries.includes(c))||seriesly;
+    const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
+    // Only spend a Seriesly lookup when the original language or origin
+    // country needs a dubbed-content exception.
+    const needsSeriesly=spanishAllowed&&(!nativeAllowed||(preferredCountries.length>0&&!originInPreferredCountry));
+    const seriesly=needsSeriesly?await hasSeriesly(media,item):false;
+    const countryAllowed=!preferredCountries.length||originInPreferredCountry||seriesly;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
@@ -133,7 +135,7 @@ export default {
     }
     if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
-    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
+    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
   }
 };
