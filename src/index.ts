@@ -245,68 +245,38 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   let totalTmdbPages=1;
   let firstData:any=null;
   const eligible:any[]=[];
-  async function filterCandidates(candidates:any[]):Promise<any[]> {
-    let filtered=candidates.filter((item:any)=>{
-      const ids=(item.genre_ids||[]).map(String);
-      if(excludedIds.some(id=>ids.includes(id))) return false;
-      const originalLanguage=normalizeLanguage(item.original_language||"");
-      const isAnime=ids.includes("16") && (originalLanguage==="ja"
-        || (item.origin_country||[]).some((country:string)=>String(country).toUpperCase()==="JP"));
-      if(isAnime) return false;
-      const isEnglishOrSpanish=originalLanguage==="en" || originalLanguage==="es";
-      if(isEnglishOrSpanish && languageInclude.length && !languageInclude.includes(originalLanguage)) return false;
-      if(languageExclude.includes(originalLanguage)) return false;
-      if(countryExclude.length && media==="tv" && (item.origin_country||[]).some((country:string)=>countryExclude.includes(country.toUpperCase()))) return false;
-      if(countryInclude.length && !(item.origin_country||[]).some((country:string)=>countryInclude.includes(country.toUpperCase()))) return false;
-      const minY=num(q.get("yearFrom")) ?? 1994;
-      const date=String(item[media==="movie"?"release_date":"first_air_date"]||"");
-      if(date && Number(date.slice(0,4))<minY) return false;
-      const maxY=num(q.get("yearTo")); if(maxY!==undefined && date && Number(date.slice(0,4))>maxY) return false;
-      if(!upcoming && minRating!==undefined && Number(item.vote_average||0)<minRating) return false;
-      return true;
-    });
-    if(!env?.TMDB_FILTER_SERVICE) throw new Error("TMDB_FILTER_SERVICE binding is missing.");
-    const verdicts:any[]=[];
-    // One service-binding call handles up to 12 titles. The subworker performs
-    // TMDB detail/keyword and Seriesly lookups under its own subrequest budget.
-    for(let i=0;i<filtered.length;i+=20) {
-      const batch=filtered.slice(i,i+20);
-      const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/batch",{
-        method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({media,items:batch,countryExclude})
-      }));
-      if(!response.ok) throw new Error("TMDB filter subworker HTTP "+response.status);
-      const payload:any=await response.json();
-      verdicts.push(...(Array.isArray(payload.results)?payload.results:[]));
-    }
-    const byId=new Map(verdicts.map((v:any)=>[String(v.id),v]));
-    filtered=filtered.filter((item:any)=>{
-      const v:any=byId.get(String(item.id));
-      return !!v?.eligible;
-    });
-    return filtered;
-  }
-  // Gather raw TMDB candidates first, then send them to the dedicated
-  // filter subworker in batches. This avoids per-title detail/Seriesly
-  // subrequests in the catalogue Worker and stays below its 50-subrequest cap.
-  // Filter each TMDB page immediately. One 20-title subworker batch per
-  // TMDB page keeps this Worker to at most 2 subrequests per scanned page.
-  // Continue scanning until the requested logical page is full or the safe
-  // per-invocation budget is reached.
-  const MAX_TMDB_PAGES_PER_REQUEST=24;
+  // Each scan-page request runs in an isolated filter Worker invocation.
+  // That invocation fetches one TMDB discovery page and checks up to 20
+  // candidates, keeping its own detail + Seriesly requests below 50.
+  const MAX_TMDB_PAGES_PER_REQUEST=48;
+  const SHARD_WAVE_SIZE=12;
+  let nextTmdbPage=1;
+  let totalTmdbPages=1;
+  let firstData:any=null;
+  const eligible:any[]=[];
   while(nextTmdbPage<=totalTmdbPages && eligible.length<targetCount
         && nextTmdbPage<=MAX_TMDB_PAGES_PER_REQUEST) {
-    const pageParams=new URLSearchParams(p);
-    pageParams.set("page",String(nextTmdbPage));
-    const pageData=await tmdb(path,pageParams,key);
+    const pageNumbers=Array.from(
+      {length:Math.min(SHARD_WAVE_SIZE,MAX_TMDB_PAGES_PER_REQUEST-nextTmdbPage+1)},
+      (_,index)=>nextTmdbPage+index
+    );
+    const wave=await Promise.all(pageNumbers.map(async tmdbPage=>{
+      const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({media,page:tmdbPage,params:p.toString(),countryExclude})
+      }));
+      if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
+      return await response.json() as any;
+    }));
     if(!firstData) {
-      firstData=pageData||{results:[],total_pages:1,total_results:0};
-      totalTmdbPages=Math.max(1,Number(firstData.total_pages||1));
+      const first=wave[0];
+      firstData={results:[],total_pages:Number(first.total_pages||1),total_results:Number(first.total_results||0)};
+      totalTmdbPages=Math.max(1,Number(first.total_pages||1));
     }
-    const candidates=Array.isArray(pageData?.results)?pageData.results:[];
-    if(!candidates.length) break;
-    eligible.push(...await filterCandidates(candidates));
-    nextTmdbPage++;
+    for(const shard of wave) {
+      if(Array.isArray(shard.results)) eligible.push(...shard.results);
+    }
+    nextTmdbPage+=pageNumbers.length;
   }
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const logicalTotalPages=Math.max(1,Math.ceil(Number(firstPage.total_results||0)/30));
@@ -325,7 +295,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     });
   }
   results=results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:nextTmdbPage-1,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:Math.min(nextTmdbPage-1,MAX_TMDB_PAGES_PER_REQUEST),filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   // Warm the next logical page in the background. The _prefetch flag prevents
