@@ -271,7 +271,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   const eligible:any[]=seed?.eligible || [];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
-  const debugInfo:any[]=[];
   while(new Set(eligible.map(item=>String(item.id))).size<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
     if(!active.length) break;
@@ -284,7 +283,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({media,page:job.page,country:job.cursor.country,params:p.toString(),
-          countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming,debugId:q.get("debugId")})
+          countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming})
       }));
       if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
       return {cursor:job.cursor,page:job.page,data:await response.json() as any};
@@ -295,7 +294,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_COUNTRY,Math.max(1,Number(shard.total_pages||1)));
       entry.cursor.totalResults=Number(shard.total_results||0);
       if(Array.isArray(shard.results)) eligible.push(...shard.results);
-      if(Array.isArray(shard.debug)) debugInfo.push(...shard.debug);
       entry.cursor.page=Math.max(entry.cursor.page,entry.page+1);
       shardsScanned++;
     }
@@ -317,7 +315,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const data={...firstPage,results:uniqueEligible.slice((logicalPage-1)*30,logicalPage*30),
     total_pages:Math.max(1,Math.ceil(totalRawResults/30)),total_results:totalRawResults};
   let results=data.results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,debug:debugInfo,...(q.get("debugId")?{debugQuery:p.toString()}:{}),filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   if(edgeCache) {
