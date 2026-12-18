@@ -79,5 +79,25 @@ jobs:
           const animationParams = new URLSearchParams([...common, ["page","1"], ["genreInclude","animation"]]);
           const animation = await get("/api/eclipse/tv", animationParams);
           if (!Array.isArray(animation.results)) throw new Error("Animation query did not return a results array.");
-          console.log("PASS: 30-title page size, deeper scan bounds, page 1/2 uniqueness, and animation endpoint response.");
+          const fantasyParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2022", yearTo: "2026",
+            minRating: "6", minRuntime: "20", languageInclude: "en,es",
+            genreInclude: "fantasy,sci-fi", page: "1"
+          });
+          const fantasy = await get("/api/eclipse/tv", fantasyParams);
+          if (!fantasy.results.some(x => (x.name || "").toLowerCase() === "house of the dragon")) {
+            throw new Error("Fantasy/Sci-Fi regression: House of the Dragon was not returned.");
+          }
+          const countryParams = new URLSearchParams({
+            sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
+            minRuntime: "20", languageInclude: "en,es",
+            countryInclude: "CA|GB|AU|MX|CU|AR", page: "1"
+          });
+          const international = await get("/api/eclipse/tv", countryParams);
+          const expectedCountries = ["CA", "GB", "AU", "MX", "CU", "AR"];
+          if (!expectedCountries.every(c => international.countriesScanned?.includes(c)) ||
+              !international.countriesScanned?.includes("")) {
+            throw new Error("Multi-country scan did not include every selected country and the dubbed-title fallback scan.");
+          }
+          console.log("PASS: page size, pagination, animation endpoint, Fantasy/Sci-Fi title, and international country fan-out.");
           NODE
