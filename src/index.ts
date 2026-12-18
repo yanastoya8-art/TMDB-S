@@ -205,7 +205,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // applied to the returned page below so language remains independent of country.
   const countryInclude=csv(q.get("countryInclude")).map(x=>x.toUpperCase());
   const countryExclude=csv(q.get("countryExclude")).map(x=>x.toUpperCase());
-  appendList(p,"with_origin_country",countryInclude,"|");
+  // Multi-country selections are queried as separate shards; TMDB expects one origin-country code.
   // Production-company eligibility is verified from each title's TMDB details below.
   // The client no longer needs to provide company IDs or maintain an allowlist.
   // Eclipse defaults: exclude documentary, news, reality, talk and musical
@@ -216,13 +216,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const excludedIds=uniq([...excluded.map(name=>genreMap[name.toLowerCase().replace(/[_-]/g," ").trim()]).filter(Boolean),...genreExclude]);
   appendList(p,"without_genres",excludedIds,"|");
   const certCountry=q.get("certificationCountry")||"US";
-  const minAge=q.get("minAgeRating") || "13";
-  if(minAge) {
-    p.set("certification_country",certCountry);
-    // Minimum age must use certification.gte (not .lte); .lte would admit
-    // younger classifications and invert the intended safety filter.
-    p.set("certification.gte",q.get("certificationGte") || (media==="tv"?"TV-14":"PG-13"));
-  }
+  const minAgeRating=num(q.get("minAgeRating")) ?? 13;
+  // Age ratings are checked against the selected country's rating, then the
+  // title's origin countries, inside the filter Worker. Avoid US-only Discover gating.
+
   const dateField=media==="movie"?"primary_release_date":"first_air_date";
   if(upcoming) {
     const today=new Date().toISOString().slice(0,10);
@@ -236,75 +233,72 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   cacheQuery.delete("_prefetch");
   const cacheKey=path+"?"+p.toString()+"&local="+cacheQuery.toString();
   const cached=cache.get(cacheKey);
-  if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
-  // A logical Eclipse page contains 30 eligible titles, not 30 raw TMDB
-  // candidates. Re-scan from TMDB page 1 so page boundaries remain stable,
-  // and continue across TMDB pages until this logical page is full.
+  const prefetchNext=()=>{
+    if(!ctx || page>=500 || q.get("_prefetch")==="1") return;
+    const nextUrl=new URL(requestUrl.toString());
+    nextUrl.searchParams.set("page",String(page+1));
+    nextUrl.searchParams.set("_prefetch","1");
+    ctx.waitUntil((async()=>{try{await browse(nextUrl,media,key,undefined,env);}catch{/* best effort */}})());
+  };
+  if(cached && cached.expires>Date.now()) {
+    prefetchNext();
+    return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
+  }
+  // Query each selected country independently. TMDB's origin-country filter
+  // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  // Each scan-page request runs in an isolated filter Worker invocation.
-  // That invocation fetches one TMDB discovery page and checks up to 20
-  // candidates, keeping its own detail + Seriesly requests below 50.
-  const MAX_TMDB_PAGES_PER_REQUEST=48;
+  const MAX_TMDB_PAGES_PER_COUNTRY=48;
   const SHARD_WAVE_SIZE=12;
-  let nextTmdbPage=1;
-  let totalTmdbPages=1;
-  let firstData:any=null;
+  const countries=countryInclude.length?countryInclude:[""];
+  const cursors=countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   const eligible:any[]=[];
-  while(nextTmdbPage<=totalTmdbPages && eligible.length<targetCount
-        && nextTmdbPage<=MAX_TMDB_PAGES_PER_REQUEST) {
-    const pageNumbers=Array.from(
-      {length:Math.min(SHARD_WAVE_SIZE,MAX_TMDB_PAGES_PER_REQUEST-nextTmdbPage+1)},
-      (_,index)=>nextTmdbPage+index
-    );
-    const wave=await Promise.all(pageNumbers.map(async tmdbPage=>{
+  let totalRawResults=0, firstData:any=null, shardsScanned=0;
+  while(eligible.length<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
+    const jobs=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY)).slice(0,SHARD_WAVE_SIZE);
+    if(!jobs.length) break;
+    const wave=await Promise.all(jobs.map(async cursor=>{
       const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
         method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({media,page:tmdbPage,params:p.toString(),countryExclude})
+        body:JSON.stringify({media,page:cursor.page,country:cursor.country,params:p.toString(),
+          countryExclude,languageInclude,languageExclude,certCountry,minAgeRating})
       }));
       if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
-      return await response.json() as any;
+      return {cursor,data:await response.json() as any};
     }));
-    if(!firstData) {
-      const first=wave[0];
-      firstData={results:[],total_pages:Number(first.total_pages||1),total_results:Number(first.total_results||0)};
-      totalTmdbPages=Math.max(1,Number(first.total_pages||1));
-    }
-    for(const shard of wave) {
+    for(const entry of wave) {
+      const shard=entry.data;
+      if(!firstData) firstData={results:[],total_pages:Number(shard.total_pages||1),total_results:0};
+      entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_COUNTRY,Math.max(1,Number(shard.total_pages||1)));
+      entry.cursor.totalResults=Number(shard.total_results||0);
       if(Array.isArray(shard.results)) eligible.push(...shard.results);
+      entry.cursor.page++;
+      shardsScanned++;
     }
-    nextTmdbPage+=pageNumbers.length;
+    totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
-  const logicalTotalPages=Math.max(1,Math.ceil(Number(firstPage.total_results||0)/30));
-  const data={...firstPage,results:eligible.slice((logicalPage-1)*30,logicalPage*30),
-    total_pages:logicalTotalPages,
-    total_results:Number(firstPage.total_results||0)};
-  let results=data.results;
-  // Apply release-date ordering after all local eligibility filters as well,
-  // so rejected records cannot leave the visible page out of chronological order.
   if(normalizedSort===dateSortField+".desc" || normalizedSort===dateSortField+".asc") {
     const direction=normalizedSort.endsWith(".desc")?-1:1;
-    results.sort((a:any,b:any)=>{
+    eligible.sort((a:any,b:any)=>{
       const ad=String(a[media==="movie"?"release_date":"first_air_date"]||"");
       const bd=String(b[media==="movie"?"release_date":"first_air_date"]||"");
       return ad===bd?0:(ad<bd?-1:1)*direction;
     });
+  } else if(normalizedSort==="popularity.desc" || normalizedSort==="popularity.asc") {
+    const direction=normalizedSort.endsWith(".desc")?-1:1;
+    eligible.sort((a:any,b:any)=>(Number(a.popularity||0)-Number(b.popularity||0))*direction);
   }
-  results=results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:Math.min(nextTmdbPage-1,MAX_TMDB_PAGES_PER_REQUEST),filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const uniqueEligible=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
+  const data={...firstPage,results:uniqueEligible.slice((logicalPage-1)*30,logicalPage*30),
+    total_pages:Math.max(1,Math.ceil(totalRawResults/30)),total_results:totalRawResults};
+  let results=data.results.slice(0,30);
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
-  if(page<500 && q.get("_prefetch")!=="1" && ctx) {
-    const nextUrl=new URL(requestUrl.toString());
-    nextUrl.searchParams.set("page",String(page+1));
-    nextUrl.searchParams.set("_prefetch","1");
-    ctx.waitUntil((async()=>{
-      try { await browse(nextUrl,media,key,undefined,env); } catch { /* prefetch is best effort */ }
-    })());
-  }
+  prefetchNext();
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
 }
 export default {
