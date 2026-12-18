@@ -69,7 +69,7 @@ function isAnime(item,details,media){
   // origin/language or explicit anime metadata.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
-async function evaluate(item,media,env,countryExclude,languageInclude,languageExclude,certCountry,minAgeRating){
+async function evaluate(item,media,env,countryExclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage){
   try{
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
@@ -77,8 +77,8 @@ async function evaluate(item,media,env,countryExclude,languageInclude,languageEx
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
     const included=(languageInclude||["en","es"]).map(normalizeLanguage);
     const excluded=(languageExclude||[]).map(normalizeLanguage);
-    const nativeAllowed=included.includes(origin)&&!excluded.includes(origin);
-    const spanishAllowed=included.includes("es")&&!excluded.includes("es");
+    const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
+    const spanishAllowed=!ignoreLanguage&&included.includes("es")&&!excluded.includes("es");
     const seriesly=spanishAllowed&&!nativeAllowed?await hasSeriesly(media,item):false;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
@@ -118,7 +118,7 @@ export default {
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
-        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating)));
+        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
           results:items.filter(item=>eligibleIds.has(String(item.id)))},
@@ -129,7 +129,7 @@ export default {
     }
     if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
-    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude)));
+    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
   }
 };
