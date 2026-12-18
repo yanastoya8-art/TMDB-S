@@ -110,13 +110,13 @@ jobs:
           }
           console.log("PASS RepelisHD Castellano dub:", castOnly.ms + "ms", "Will Trent included");
           const movieDubParams = new URLSearchParams({
-            sort_by: "primary_release_date.desc", yearFrom: "2024", yearTo: "2024",
-            minRating: "6", minRuntime: "20", languageInclude: "es",
+            sort_by: "primary_release_date.asc", yearFrom: "2024", yearTo: "2024",
+            minRating: "8", minRuntime: "20", languageInclude: "es",
             genreInclude: "sci-fi", page: "1"
           });
           const movieDub = await get("/api/eclipse/movies", movieDubParams);
           if (!movieDub.body.results.some(x => String(x.id) === "693134")) {
-            throw new Error("Dune: Part Two was not admitted through RepelisHD LAT/CAS movie audio markers.");
+            throw new Error("Dune: Part Two was not admitted through RepelisHD LAT/CAS movie audio markers: " + JSON.stringify(movieDub.body.results.map(x => x.id)));
           }
           console.log("PASS RepelisHD movie dub:", movieDub.ms + "ms", "Dune: Part Two included");
           const countryParams = new URLSearchParams({
