@@ -57,7 +57,7 @@ async function hasSerieslySpanishDub(media:"movie"|"tv", item:any):Promise<boole
 
 async function filterSerieslyDubbed(items:any[],media:"movie"|"tv"):Promise<any[]> {
   const out:any[]=[];
-  const concurrency=6;
+  const concurrency=3;
   for(let i=0;i<items.length;i+=concurrency) {
     const batch=items.slice(i,i+concurrency);
     const checks=await Promise.all(batch.map(item=>hasSerieslySpanishDub(media,item)));
@@ -145,11 +145,28 @@ function certRank(media:string, cert:string):number {
 }
 async function tmdb(path:string, params:URLSearchParams, key:string):Promise<any> {
   const p=new URLSearchParams(params); p.set("api_key",key);
-  const r=await fetch("https://api.themoviedb.org/3"+path+"?"+p.toString(),{headers:{Accept:"application/json"}});
-  const body=await r.text();
-  if(!r.ok) throw new Error("TMDB "+r.status+": "+body.slice(0,300));
-  return JSON.parse(body);
+  const url="https://api.themoviedb.org/3"+path+"?"+p.toString();
+  let lastError:Error|undefined;
+  for(let attempt=0;attempt<4;attempt++) {
+    try {
+      const r=await fetch(url,{headers:{Accept:"application/json"}});
+      const body=await r.text();
+      if(r.ok) return JSON.parse(body);
+      const error=new Error("TMDB "+r.status+": "+body.slice(0,300));
+      lastError=error;
+      if(r.status!==429 && r.status<500) throw error;
+      const retryAfter=Number(r.headers.get("Retry-After")||0);
+      const delay=retryAfter>0?Math.min(10_000,retryAfter*1000):Math.min(8_000,1000*Math.pow(2,attempt));
+      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,delay));
+    } catch(error) {
+      if(error instanceof Error && error.message.startsWith("TMDB ") && !/TMDB (429|5\\d\\d):/.test(error.message)) throw error;
+      lastError=error instanceof Error?error:new Error(String(error));
+      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,Math.min(8_000,1000*Math.pow(2,attempt))));
+    }
+  }
+  throw lastError||new Error("TMDB request failed after retries");
 }
+
 async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Response> {
   const q=requestUrl.searchParams;
   const page=Math.max(1,Math.min(500,Number(q.get("page")||1)));
@@ -224,7 +241,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   // page 1 for stable page boundaries, extending the candidate window until
   // we have enough titles after every local eligibility gate.
   const targetCount=logicalPage*30;
-  const tmdbPagesPerBatch=10;
+  const tmdbPagesPerBatch=3;
   let nextTmdbPage=1;
   let totalTmdbPages=500;
   let firstData:any=null;
@@ -261,18 +278,23 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
       }
       filtered=kept;
     }
-    const animeChecks=await Promise.all(filtered.map(async(item:any)=>{
-      if(!(item.genre_ids||[]).map(String).includes("16")) return false;
-      try {
-        const details=await tmdb("/"+media+"/"+item.id,new URLSearchParams({append_to_response:"keywords"}),key);
-        const keywordData=media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]);
-        const keywords=keywordData.map((keyword:any)=>String(keyword.name||"").toLowerCase());
-        const countries=(details.production_countries||[]).map((country:any)=>String(country.iso_3166_1||"").toUpperCase());
-        const origin=normalizeLanguage(details.original_language||item.original_language||"");
-        return origin==="ja" || countries.includes("JP")
-          || keywords.some((name:string)=>/\banime\b|japanese animation|anime series|anime film/.test(name));
-      } catch { return false; }
-    }));
+    const animeChecks:boolean[]=[];
+    for(let i=0;i<filtered.length;i+=3) {
+      const batch=filtered.slice(i,i+3);
+      const checks=await Promise.all(batch.map(async(item:any)=>{
+        if(!(item.genre_ids||[]).map(String).includes("16")) return false;
+        try {
+          const details=await tmdb("/"+media+"/"+item.id,new URLSearchParams({append_to_response:"keywords"}),key);
+          const keywordData=media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]);
+          const keywords=keywordData.map((keyword:any)=>String(keyword.name||"").toLowerCase());
+          const countries=(details.production_countries||[]).map((country:any)=>String(country.iso_3166_1||"").toUpperCase());
+          const origin=normalizeLanguage(details.original_language||item.original_language||"");
+          return origin==="ja" || countries.includes("JP")
+            || keywords.some((name:string)=>/\\banime\\b|japanese animation|anime series|anime film/.test(name));
+        } catch { return false; }
+      }));
+      animeChecks.push(...checks);
+    }
     filtered=filtered.filter((item:any,index:number)=>!animeChecks[index]);
     filtered=await filterKnownOfficialProductions(filtered,media,key);
     const needsSeriesly=filtered.filter((item:any)=>{
