@@ -179,9 +179,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     if(!upcoming && minRating!==undefined && Number(item.vote_average||0)<minRating) return false;
     return true;
   });
-  // TMDB caps discovery at 20 rows per request. Two source pages produce
-  // a stable, non-overlapping 30-row logical Eclipse page.
-  results=results.slice(0,30);
+  // Keep both fetched TMDB pages available until all eligibility gates finish;
+  // the final response is capped at 30 so dub rejections can be backfilled.
   if(countryExclude.length && media==="movie" && results.length) {
     const kept:any[]=[];
     for(let i=0;i<results.length;i+=4) {
@@ -197,10 +196,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   // For non-English/non-Spanish originals, a matching Seriesly TV/movie page
   // is the Spanish-dub availability signal. All TMDB filters above remain in
   // force; Seriesly is only an additional eligibility gate.
-  const nativeAudioEligible=results.filter((item:any)=>{
-    const lang=normalizeLanguage(item.original_language||"");
-    return lang==="en" || lang==="es";
-  });
   const needsSeriesly=results.filter((item:any)=>{
     const lang=normalizeLanguage(item.original_language||"");
     return lang!=="en" && lang!=="es";
