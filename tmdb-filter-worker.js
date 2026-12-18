@@ -85,7 +85,7 @@ export default {
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
     if(!env.TMDB_API_KEY)return Response.json({error:"TMDB_API_KEY secret is missing."},{status:500});
-    if(!Array.isArray(body.items)||body.items.length>12)return Response.json({error:"Batch must contain 1-12 titles."},{status:400});
+    if(!Array.isArray(body.items)||body.items.length>16)return Response.json({error:"Batch must contain 1-16 titles."},{status:400});
     const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
   }
