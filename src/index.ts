@@ -73,8 +73,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const excludedIds=uniq([...excluded.map(x=>GENRES[x.toLowerCase()]).filter(Boolean),...genreExclude]);
   appendList(p,"without_genres",excludedIds,"|");
   const certCountry=q.get("certificationCountry")||"US";
-  const minAge=q.get("minAgeRating");
-  if(minAge && !upcoming) {
+  const minAge=q.get("minAgeRating") || "13";
+  if(minAge) {
     p.set("certification_country",certCountry);
     // Minimum age must use certification.gte (not .lte); .lte would admit
     // younger classifications and invert the intended safety filter.
