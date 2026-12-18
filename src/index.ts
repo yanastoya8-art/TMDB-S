@@ -203,7 +203,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const languageExclude=upcoming?[]:csv(q.get("languageExclude")).map(normalizeLanguage);
   // TMDB discover accepts one original_language; multi-select and exclusion are
   // applied to the returned page below so language remains independent of country.
-  const countryInclude=csv(q.get("countryInclude")).map(x=>x.toUpperCase());
+  const countryAliases:Record<string,string>={canada:"CA","united kingdom":"GB",uk:"GB",britain:"GB",australia:"AU",mexico:"MX",cuba:"CU",argentina:"AR",spain:"ES","united states":"US",usa:"US"};
+  const countryInclude=csv(q.get("countryInclude")).map(x=>countryAliases[x.toLowerCase()]||x.toUpperCase());
   const countryExclude=csv(q.get("countryExclude")).map(x=>x.toUpperCase());
   // Multi-country selections are queried as separate shards; TMDB expects one origin-country code.
   // Production-company eligibility is verified from each title's TMDB details below.
@@ -260,7 +261,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({media,page:cursor.page,country:cursor.country,params:p.toString(),
-          countryExclude,languageInclude,languageExclude,certCountry,minAgeRating})
+          countryExclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage:upcoming})
       }));
       if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
       return {cursor,data:await response.json() as any};
