@@ -270,7 +270,7 @@ Both discovery endpoints accept:
 - `genreInclude`, `genreExclude`: TMDB genre IDs; included genres use OR logic.
 - `languageInclude`, `languageExclude`: ISO-639-1 language codes. These are independent from production-country filters.
 - `countryInclude`, `countryExclude`: ISO-3166-1 country codes.
-- `productionInclude`, `productionExclude`: TMDB production-company IDs.
+- `productionInclude`, `productionExclude`: TMDB production-company IDs; `requireTrustedProduction=1` with `trustedProductionCompanies` enforces a trusted-company allowlist.
 - `certificationCountry` (defaults to US), `minAgeRating`, minimum certification floor (defaults to TV-14 for TV and PG-13 for movies), optional override `certificationGte`
 - `excludeCategories`: comma-separated names among `documentary,news,reality,talk,musical`
 - `upcoming=1`: skips language and vote-rating restrictions and prioritizes future release/air dates. Age certification and all other filters remain active.
@@ -280,4 +280,4 @@ Example:
 curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&languageInclude=en,es&countryInclude=US,GB&minRating=6&yearFrom=1994'
 ```
 
-Genre include is deliberately OR-based: a title may match any selected include genre. Language and country are separate dimensions: language uses `original_language`; country uses production origin. TMDB does not expose a universal verified/unverified production flag, so production-company include/exclude uses TMDB company IDs; an explicit trusted-company allowlist is needed to enforce an “official production only” policy.
+Genre include is deliberately OR-based: a title may match any selected include genre. Language and country are separate dimensions: language uses `original_language` (defaults to English or Spanish); country uses production origin. TMDB does not expose a universal verified/unverified production flag, so production-company include/exclude uses TMDB company IDs; an explicit trusted-company allowlist is needed to enforce an “official production only” policy.
