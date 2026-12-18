@@ -269,8 +269,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const verdicts:any[]=[];
     // One service-binding call handles up to 12 titles. The subworker performs
     // TMDB detail/keyword and Seriesly lookups under its own subrequest budget.
-    for(let i=0;i<filtered.length;i+=16) {
-      const batch=filtered.slice(i,i+16);
+    for(let i=0;i<filtered.length;i+=20) {
+      const batch=filtered.slice(i,i+20);
       const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/batch",{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({media,items:batch,countryExclude})
@@ -289,9 +289,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Gather raw TMDB candidates first, then send them to the dedicated
   // filter subworker in batches. This avoids per-title detail/Seriesly
   // subrequests in the catalogue Worker and stays below its 50-subrequest cap.
-  const rawCandidates:any[]=[];
-  const MAX_TMDB_PAGES_PER_REQUEST=16;
-  while(nextTmdbPage<=totalTmdbPages && eligible.length+rawCandidates.length<targetCount*8
+  // Filter each TMDB page immediately. One 20-title subworker batch per
+  // TMDB page keeps this Worker to at most 2 subrequests per scanned page.
+  // Continue scanning until the requested logical page is full or the safe
+  // per-invocation budget is reached.
+  const MAX_TMDB_PAGES_PER_REQUEST=24;
+  while(nextTmdbPage<=totalTmdbPages && eligible.length<targetCount
         && nextTmdbPage<=MAX_TMDB_PAGES_PER_REQUEST) {
     const pageParams=new URLSearchParams(p);
     pageParams.set("page",String(nextTmdbPage));
@@ -302,10 +305,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }
     const candidates=Array.isArray(pageData?.results)?pageData.results:[];
     if(!candidates.length) break;
-    rawCandidates.push(...candidates);
+    eligible.push(...await filterCandidates(candidates));
     nextTmdbPage++;
   }
-  eligible.push(...await filterCandidates(rawCandidates));
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const logicalTotalPages=Math.max(1,Math.ceil(Number(firstPage.total_results||0)/30));
   const data={...firstPage,results:eligible.slice((logicalPage-1)*30,logicalPage*30),
