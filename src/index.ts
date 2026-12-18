@@ -165,7 +165,7 @@ async function tmdb(path:string, params:URLSearchParams, key:string):Promise<any
   throw lastError||new Error("TMDB request failed after retries");
 }
 
-async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Response> {
+async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:ExecutionContext):Promise<Response> {
   const q=requestUrl.searchParams;
   const page=Math.max(1,Math.min(500,Number(q.get("page")||1)));
   const upcoming=bool(q.get("upcoming"));
@@ -232,7 +232,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   }
   const path="/discover/"+media;
   const logicalPage=page;
-  const cacheKey=path+"?"+p.toString()+"&local="+q.toString();
+  const cacheQuery=new URLSearchParams(q);
+  cacheQuery.delete("_prefetch");
+  const cacheKey=path+"?"+p.toString()+"&local="+cacheQuery.toString();
   const cached=cache.get(cacheKey);
   if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
   // A logical Eclipse page contains 30 eligible titles, not 30 raw TMDB
@@ -345,10 +347,21 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:nextTmdbPage-1,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
+  // Warm the next logical page in the background. The _prefetch flag prevents
+  // recursive warming; its value is excluded from the cache key so the normal
+  // client request can reuse the warmed result.
+  if(page<500 && q.get("_prefetch")!=="1" && ctx) {
+    const nextUrl=new URL(requestUrl.toString());
+    nextUrl.searchParams.set("page",String(page+1));
+    nextUrl.searchParams.set("_prefetch","1");
+    ctx.waitUntil((async()=>{
+      try { await browse(nextUrl,media,key); } catch { /* prefetch is best effort */ }
+    })());
+  }
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
 }
 export default {
-  async fetch(request:Request,env:Env):Promise<Response> {
+  async fetch(request:Request,env:Env,ctx:ExecutionContext):Promise<Response> {
     if(request.method==="OPTIONS") return new Response(null,{headers:CORS});
     if(request.method!=="GET" && request.method!=="HEAD") return json({error:"Method not allowed"},405);
     const url=new URL(request.url);
@@ -360,8 +373,8 @@ export default {
       }
       if(url.pathname==="/health") return json({ok:true,service:"tmdb-proxy",filterApi:true});
       if(!env.TMDB_API_KEY) return json({error:"TMDB_API_KEY secret is not configured"},500);
-      if(url.pathname==="/api/eclipse/movies") return await browse(url,"movie",env.TMDB_API_KEY);
-      if(url.pathname==="/api/eclipse/tv") return await browse(url,"tv",env.TMDB_API_KEY);
+      if(url.pathname==="/api/eclipse/movies") return await browse(url,"movie",env.TMDB_API_KEY,ctx);
+      if(url.pathname==="/api/eclipse/tv") return await browse(url,"tv",env.TMDB_API_KEY,ctx);
       let apiPath=url.pathname;
       const prefix=apiPath.match(/^\/tmdb(\/.*)?$/);
       if(prefix) apiPath=prefix[1]||"/";
