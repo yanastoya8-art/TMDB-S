@@ -77,7 +77,7 @@ const TV_GENRES: Record<string,string> = {
   "action & adventure":"10759", action:"10759", adventure:"10759",
   animation:"16", comedy:"35", crime:"80", documentary:"99", drama:"18",
   family:"10751", kids:"10762", mystery:"9648", news:"10763", reality:"10764",
-  "sci-fi & fantasy":"10765", "science fiction & fantasy":"10765",
+  "sci-fi & fantasy":"10765", "sci fi & fantasy":"10765", "scifi & fantasy":"10765", "science fiction & fantasy":"10765",
   soap:"10766", talk:"10767", "war & politics":"10768", western:"37"
 };
 function genreIds(values:string[],media:"movie"|"tv"):string[] {
