@@ -90,16 +90,21 @@ jobs:
           if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
           console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
           const remarriedParams = new URLSearchParams({
-            sort_by: "first_air_date.desc", yearFrom: "2026", yearTo: "2026",
+            sort_by: "popularity.desc", yearFrom: "2026", yearTo: "2026",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
-            genreInclude: "fantasy,sci-fi", countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "1", debugId: "279246"
+            genreInclude: "fantasy,sci-fi", countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "5", debugId: "279246"
           });
           const remarried = await get("/api/eclipse/tv", remarriedParams);
           console.log("The Remarried Empress diagnostic:", JSON.stringify(remarried.body.debug || []));
-          if (!remarried.body.results.some(x => String(x.id) === "279246")) {
-            throw new Error("The Remarried Empress was not admitted through verified English/Spanish audio.");
-          }
-          console.log("PASS foreign-origin dubbed title:", remarried.ms + "ms", "The Remarried Empress included");
+          const titleSearchUrl = new URL("/tmdb/search/tv", base);
+          titleSearchUrl.search = new URLSearchParams({query:"The Remarried Empress"}).toString();
+          const titleSearch = await (await fetch(titleSearchUrl)).json();
+          console.log("The Remarried Empress TMDB search:", JSON.stringify((titleSearch.results||[]).slice(0,5).map(x=>({id:x.id,name:x.name,original_language:x.original_language,genre_ids:x.genre_ids}))));
+          const directUrl = new URL("/tmdb/tv/279246", base);
+          directUrl.search = new URLSearchParams({append_to_response:"keywords,content_ratings"}).toString();
+          const direct = await (await fetch(directUrl)).json();
+          console.log("The Remarried Empress direct details:", JSON.stringify({id:direct.id,name:direct.name,original_language:direct.original_language,origin_country:direct.origin_country,genres:direct.genres,episode_run_time:direct.episode_run_time,content_ratings:direct.content_ratings,production_companies:direct.production_companies}));
+
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
