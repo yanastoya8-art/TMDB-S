@@ -56,7 +56,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const genreExclude=csv(q.get("genreExclude"));
   appendList(p,"with_genres",genreInclude,"|"); // OR: any selected include genre
   appendList(p,"without_genres",genreExclude,"|");
-  const languageInclude=upcoming?[]:csv(q.get("languageInclude")).map(normalizeLanguage);
+  const languageInclude=upcoming?[]:csv(q.get("languageInclude") ?? "en,es").map(normalizeLanguage);
   const languageExclude=upcoming?[]:csv(q.get("languageExclude")).map(normalizeLanguage);
   // TMDB discover accepts one original_language; multi-select and exclusion are
   // applied to the returned page below so language remains independent of country.
