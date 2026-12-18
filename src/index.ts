@@ -8,6 +8,7 @@ const CORS: Record<string,string> = {
 };
 const cache = new Map<string,{expires:number; body:string; status:number}>();
 const edgeCache = (globalThis as any).caches?.default;
+const CACHE_VERSION = "catalogue-v5-runtime-country-audio";
 const TTL = 5 * 60_000;
 const serieslyCache = new Map<string,{expires:number; available:boolean}>();
 const SERIESLY_TTL = 6 * 60 * 60_000;
@@ -234,7 +235,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const logicalPage=page;
   const cacheQuery=new URLSearchParams(q);
   cacheQuery.delete("_prefetch");
-  const cacheKey=path+"?"+p.toString()+"&local="+cacheQuery.toString();
+  const cacheKey=CACHE_VERSION+":"+path+"?"+p.toString()+"&local="+cacheQuery.toString();
   const edgeCacheUrl=new URL("/__eclipse_cache",requestUrl.origin);
   edgeCacheUrl.searchParams.set("key",cacheKey);
   const edgeCacheRequest=new Request(edgeCacheUrl.toString());
