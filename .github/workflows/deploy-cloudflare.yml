@@ -98,7 +98,17 @@ jobs:
           if (!remarried.body.results.some(x => String(x.id) === "279246")) {
             throw new Error("The Remarried Empress was not admitted through its RepelisHD Spanish-dub listing.");
           }
-          console.log("PASS RepelisHD Spanish-dub eligibility:", remarried.ms + "ms", "The Remarried Empress included");
+          console.log("PASS RepelisHD Latino dub:", remarried.ms + "ms", "The Remarried Empress included");
+          const castParams = new URLSearchParams({
+            sort_by: "first_air_date.desc", yearFrom: "2023", yearTo: "2023",
+            minRating: "6", minRuntime: "20", languageInclude: "es",
+            countryInclude: "US", genreInclude: "crime", page: "1"
+          });
+          const castOnly = await get("/api/eclipse/tv", castParams);
+          if (!castOnly.body.results.some(x => String(x.id) === "208569")) {
+            throw new Error("Will Trent was not admitted through its Castellano-only (CAS) audio marker.");
+          }
+          console.log("PASS RepelisHD Castellano dub:", castOnly.ms + "ms", "Will Trent included");
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
