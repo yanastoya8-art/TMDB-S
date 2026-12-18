@@ -16,37 +16,89 @@ async function tmdbDetails(media,id,env){
   cache.set(key,{value,expires:Date.now()+CACHE_TTL});
   return value;
 }
+let repelisTvIndexCache=null;
+let repelisTvIndexPromise=null;
+function repelisIdsFromHtml(html,media){
+  const ids=new Set();
+  for(const match of html.matchAll(/href\\s*=\\s*["']([^"']+)["']/gi)){
+    const href=match[1];
+    const idMatch=media==="tv"?href.match(/\\/ver-serie\\/(\\d+)/i):href.match(/\\/ver-pelicula\\/(\\d+)/i);
+    if(idMatch) ids.add(String(idMatch[1]));
+  }
+  return ids;
+}
+async function fetchRepelisCataloguePage(audio,page){
+  const url="https://www1.repelishd.ws/explorar?t=tv&ver="+audio+"&sort=valoracion&page="+page;
+  const response=await fetch(url,{
+    headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
+    signal:AbortSignal.timeout(8000),redirect:"follow",
+    cf:{cacheEverything:true,cacheTtl:21600}
+  });
+  if(!response.ok) throw new Error("RepelisHD catalogue HTTP "+response.status);
+  const html=(await response.text()).slice(0,2_000_000);
+  const pages=Number((html.match(/Página\\s+\\d+\\s+de\\s+(\\d+)/i)||[])[1]||1);
+  return {ids:repelisIdsFromHtml(html,"tv"),pages:Math.max(1,Math.min(12,pages))};
+}
+async function loadRepelisTvIndex(){
+  if(repelisTvIndexCache&&repelisTvIndexCache.expires>Date.now()) return repelisTvIndexCache.ids;
+  if(repelisTvIndexPromise) return repelisTvIndexPromise;
+  repelisTvIndexPromise=(async()=>{
+    try{
+      const [latino,castellano]=await Promise.all([
+        fetchRepelisCataloguePage("latino",1),
+        fetchRepelisCataloguePage("castellano",1)
+      ]);
+      const jobs=[];
+      for(let page=2;page<=latino.pages;page++) jobs.push(fetchRepelisCataloguePage("latino",page));
+      for(let page=2;page<=castellano.pages;page++) jobs.push(fetchRepelisCataloguePage("castellano",page));
+      const remaining=await Promise.all(jobs);
+      const ids=new Set([...latino.ids,...castellano.ids]);
+      for(const page of remaining) for(const id of page.ids) ids.add(id);
+      if(!ids.size) throw new Error("RepelisHD TV catalogue returned no title IDs");
+      repelisTvIndexCache={ids,expires:Date.now()+REPELIS_TTL};
+      return ids;
+    }catch(error){
+      repelisTvIndexCache={ids:new Set(),expires:Date.now()+60*1000};
+      throw error;
+    }finally{
+      repelisTvIndexPromise=null;
+    }
+  })();
+  return repelisTvIndexPromise;
+}
 async function hasRepelisSpanishDub(media,item){
   const key=media+":"+String(item.id);
+  if(media==="tv"){
+    const index=await loadRepelisTvIndex();
+    return index.has(String(item.id));
+  }
   const cached=repelisCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
-  // RepelisHD detail routes use the matching TMDB ID, so no fuzzy title
-  // matching is needed. Either LAT (Latino) or CAS/CAST (Castellano) is sufficient.
-  const route=media==="tv"?"ver-serie":"ver-pelicula";
+  // Movie detail routes use the matching TMDB ID. Either LAT (Latino) or
+  // CAS/CAST (Castellano) is sufficient; subtitles alone do not count.
   try{
-    const response=await fetch("https://www1.repelishd.ws/"+route+"/"+encodeURIComponent(String(item.id)),{
+    const response=await fetch("https://www1.repelishd.ws/ver-pelicula/"+encodeURIComponent(String(item.id)),{
       headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
-      signal:AbortSignal.timeout(4500),redirect:"follow",
+      signal:AbortSignal.timeout(6500),redirect:"follow",
       cf:{cacheEverything:true,cacheTtl:21600}
     });
     if(!response.ok){
-      repelisCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+      repelisCache.set(key,{available:false,expires:Date.now()+60*1000});
       return false;
     }
     const html=(await response.text()).slice(0,1_500_000);
-    const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
-      .replace(/<style[\s\S]*?<\/style>/gi," ")
+    const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
+      .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
       .replace(/<[^>]*>/g," ")
       .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-      .replace(/&quot;/gi,'"').replace(/\s+/g," ");
-    const languageBlock=(text.match(/Idiomas\s*:\s*([^<]{0,80})/i)||[])[1]||"";
-    const tags=languageBlock.toUpperCase().match(/\b(?:LAT|CAST|CAS)\b/g)||[];
+      .replace(/&quot;/gi,'"').replace(/\\s+/g," ");
+    const languageBlock=(text.match(/Idiomas\\s*:\\s*([^<]{0,80})/i)||[])[1]||"";
+    const tags=languageBlock.toUpperCase().match(/\\b(?:LAT|CAST|CAS)\\b/g)||[];
     const available=tags.length>0;
-    repelisCache.set(key,{available,expires:Date.now()+(available?REPELIS_TTL:5*60*1000)});
+    repelisCache.set(key,{available,expires:Date.now()+(available?REPELIS_TTL:60*1000)});
     return available;
   }catch{
-    // Fail closed when the provider cannot verify a foreign-language title.
-    repelisCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+    repelisCache.set(key,{available:false,expires:Date.now()+60*1000});
     return false;
   }
 }
