@@ -87,17 +87,17 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const itemCountries=(item.origin_country||[]).map(x=>String(x).toUpperCase());
     const itemInPreferredCountry=!preferredCountries.length||itemCountries.some(c=>preferredCountries.includes(c));
     // Reject foreign-language / out-of-region candidates before fetching full
-    // TMDB details when Seriesly cannot verify the Spanish-dub exception.
-    const needsEarlySeriesly=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
-    const earlyRepelis=needsEarlySeriesly?await hasRepelisSpanishDub(media,item):false;
-    if(!nativeAllowedFromItem&&!earlySeriesly) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly) return {id:String(item.id),eligible:false};
+    // TMDB details when RepelisHD cannot verify the Spanish-dub exception.
+    const needsEarlyRepelis=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
+    const earlyRepelis=needsEarlyRepelis?await hasRepelisSpanishDub(media,item):false;
+    if(!nativeAllowedFromItem&&!earlyRepelis) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlyRepelis) return {id:String(item.id),eligible:false};
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
-    const seriesly=earlySeriesly;
+    const repelis=earlyRepelis;
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
     const countryAllowed=!preferredCountries.length||originInPreferredCountry||repelis;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
@@ -150,7 +150,7 @@ export default {
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
         const results=[];
-      // Bound detail/Seriesly fan-out per shard. Twelve page shards can run
+      // Bound detail/RepelisHD fan-out per shard. Twelve page shards can run
       // together without flooding TMDB with hundreds of simultaneous requests.
       for(let offset=0;offset<items.length;offset+=5){
         const batch=await Promise.all(items.slice(offset,offset+5).map(item=>
