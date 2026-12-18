@@ -92,10 +92,19 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     p.set("sort_by",q.get("sort_by")||dateField+".asc");
   }
   const path="/discover/"+media;
+  const logicalPage=page;
+  const firstTmdbPage=(logicalPage-1)*2+1;
+  const rawPages=await Promise.all([0,1].map(offset=>{
+    const params=new URLSearchParams(p);
+    params.set("page",String(firstTmdbPage+offset));
+    return tmdb(path,params,key);
+  }));
+  const data={...rawPages[0],results:[...(rawPages[0].results||[]),...(rawPages[1].results||[])],
+    total_pages:Math.ceil(Number(rawPages[0].total_pages||1)/2),
+    total_results:Number(rawPages[0].total_results||0)};
   const cacheKey=path+"?"+p.toString()+"&local="+q.toString();
   const cached=cache.get(cacheKey);
   if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
-  const data=await tmdb(path,p,key);
   let results=(data.results||[]).filter((item:any)=>{
     const ids=(item.genre_ids||[]).map(String);
     if(excludedIds.some(id=>ids.includes(id))) return false;
@@ -103,10 +112,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     if(languageExclude.includes(normalizeLanguage(item.original_language||""))) return false;
     if(countryExclude.length && media==="tv" && (item.origin_country||[]).some((c:string)=>countryExclude.includes(c.toUpperCase()))) return false;
     if(countryInclude.length && !(item.origin_country||[]).some((c:string)=>countryInclude.includes(c.toUpperCase()))) return false;
-    if(companyInclude.length || companyExclude.length) {
-      // Discover results do not consistently expose production companies.
-      // TMDB company filters above are authoritative; no client-side guessing.
-    }
     const minY=num(q.get("yearFrom")) ?? 1994;
     const date=String(item[media==="movie"?"release_date":"first_air_date"]||"");
     if(date && Number(date.slice(0,4))<minY) return false;
@@ -114,8 +119,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     if(!upcoming && minRating!==undefined && Number(item.vote_average||0)<minRating) return false;
     return true;
   });
-  // Movie discovery rows omit production-country metadata. Resolve details
-  // only when an exclusion list is requested, with bounded concurrency.
+  // TMDB caps discovery at 20 rows per request. Two source pages produce
+  // a stable, non-overlapping 30-row logical Eclipse page.
+  results=results.slice(0,30);
   if(countryExclude.length && media==="movie" && results.length) {
     const kept:any[]=[];
     for(let i=0;i<results.length;i+=4) {
@@ -128,7 +134,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     }
     results=kept;
   }
-  const result={...data,results,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true}};
+  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
