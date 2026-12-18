@@ -34,13 +34,13 @@ async function hasRepelisSpanishDub(media,item){
       return false;
     }
     const html=(await response.text()).slice(0,1_500_000);
-    const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
-      .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+    const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
+      .replace(/<style[\s\S]*?<\/style>/gi," ")
       .replace(/<[^>]*>/g," ")
       .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-      .replace(/&quot;/gi,'"').replace(/\\s+/g," ");
-    const languageBlock=(text.match(/Idiomas\\s*:\\s*([^<]{0,80})/i)||[])[1]||"";
-    const tags=languageBlock.toUpperCase().match(/\\b(?:LAT|CAST)\\b/g)||[];
+      .replace(/&quot;/gi,'"').replace(/\s+/g," ");
+    const languageBlock=(text.match(/Idiomas\s*:\s*([^<]{0,80})/i)||[])[1]||"";
+    const tags=languageBlock.toUpperCase().match(/\b(?:LAT|CAST)\b/g)||[];
     const available=tags.length>0;
     repelisCache.set(key,{available,expires:Date.now()+(available?REPELIS_TTL:5*60*1000)});
     return available;
