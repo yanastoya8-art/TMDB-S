@@ -273,7 +273,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       const batch=filtered.slice(i,i+12);
       const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/batch",{
         method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({media,items:batch})
+        body:JSON.stringify({media,items:batch,countryExclude})
       }));
       if(!response.ok) throw new Error("TMDB filter subworker HTTP "+response.status);
       const payload:any=await response.json();
