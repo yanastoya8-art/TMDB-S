@@ -216,15 +216,25 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   }
   const path="/discover/"+media;
   const logicalPage=page;
-  const firstTmdbPage=(logicalPage-1)*2+1;
-  const rawPages=await Promise.all([0,1].map(offset=>{
-    const params=new URLSearchParams(p);
-    params.set("page",String(firstTmdbPage+offset));
-    return tmdb(path,params,key);
-  }));
-  const data={...rawPages[0],results:[...(rawPages[0].results||[]),...(rawPages[1].results||[])],
-    total_pages:Math.ceil(Number(rawPages[0].total_pages||1)/2),
-    total_results:Number(rawPages[0].total_results||0)};
+  // One Eclipse page represents a larger TMDB window because local eligibility
+  // checks (dub, production provenance, anime separation) can reject candidates.
+  const tmdbPagesPerEclipsePage=10;
+  const firstTmdbPage=(logicalPage-1)*tmdbPagesPerEclipsePage+1;
+  const rawPages:any[]=[];
+  for(let offset=0;offset<tmdbPagesPerEclipsePage;offset+=5) {
+    const batch=await Promise.all(Array.from({length:Math.min(5,tmdbPagesPerEclipsePage-offset)},(_,i)=>{
+      const params=new URLSearchParams(p);
+      params.set("page",String(firstTmdbPage+offset+i));
+      return tmdb(path,params,key);
+    }));
+    rawPages.push(...batch);
+    const totalTmdbPages=Number(batch[0]?.total_pages||1);
+    if(firstTmdbPage+offset+batch.length>totalTmdbPages) break;
+  }
+  const firstData=rawPages[0]||{results:[],total_pages:1,total_results:0};
+  const data={...firstData,results:rawPages.flatMap((pageData:any)=>pageData.results||[]),
+    total_pages:Math.ceil(Number(firstData.total_pages||1)/tmdbPagesPerEclipsePage),
+    total_results:Number(firstData.total_results||0)};
   const cacheKey=path+"?"+p.toString()+"&local="+q.toString();
   const cached=cache.get(cacheKey);
   if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
@@ -232,8 +242,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     const ids=(item.genre_ids||[]).map(String);
     if(excludedIds.some(id=>ids.includes(id))) return false;
     const originalLanguage=normalizeLanguage(item.original_language||"");
-    // TMDB has no separate Anime genre. Keep Japanese animation out of the
-    // general TV/movie catalogue so it is handled by Eclipse's anime provider.
+    // TMDB labels anime under Animation, but anime is a separate Eclipse
+    // catalogue. Filter obvious Japanese originals here; a second metadata
+    // check below catches titles whose discover result omits Japan/language.
     const isAnime=ids.includes("16") && (originalLanguage==="ja"
       || (item.origin_country||[]).some((country:string)=>String(country).toUpperCase()==="JP"));
     if(isAnime) return false;
@@ -265,6 +276,22 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     }
     results=kept;
   }
+  // Confirm anime classification from TMDB title details and keywords, not
+  // only discover's original_language/origin_country fields. TMDB stores anime
+  // as Animation, so "anime" keywords are the strongest available signal.
+  const animeChecks=await Promise.all(results.map(async(item:any)=>{
+    if(!(item.genre_ids||[]).map(String).includes("16")) return false;
+    try {
+      const details=await tmdb("/"+media+"/"+item.id,new URLSearchParams({append_to_response:"keywords"}),key);
+      const keywordData=media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]);
+      const keywords=keywordData.map((k:any)=>String(k.name||"").toLowerCase());
+      const countries=(details.production_countries||[]).map((c:any)=>String(c.iso_3166_1||"").toUpperCase());
+      const origin=normalizeLanguage(details.original_language||item.original_language||"");
+      return origin==="ja" || countries.includes("JP") ||
+        keywords.some((name:string)=>/\\banime\\b|japanese animation|anime series|anime film/.test(name));
+    } catch { return false; }
+  }));
+  results=results.filter((item:any,index:number)=>!animeChecks[index]);
   // Fail closed unless TMDB lists at least one named production company with a valid ID.
   // This rejects titles with missing/unknown production provenance and obvious fan-made/unofficial labels.
   results=await filterKnownOfficialProductions(results,media,key);
@@ -292,7 +319,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     });
   }
   results=results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesPerPage:tmdbPagesPerEclipsePage,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
