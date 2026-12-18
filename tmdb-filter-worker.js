@@ -9,7 +9,7 @@ async function tmdbDetails(media,id,env){
   if(cached&&cached.expires>Date.now()) return cached.value;
   const url=new URL("https://api.themoviedb.org/3/"+media+"/"+id);
   url.searchParams.set("api_key",env.TMDB_API_KEY);
-  url.searchParams.set("append_to_response","keywords");
+  url.searchParams.set("append_to_response",media==="tv"?"keywords,content_ratings":"keywords,release_dates");
   const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(4500),cf:{cacheEverything:true,cacheTtl:86400}});
   if(!response.ok) throw new Error("TMDB detail HTTP "+response.status);
   const value=await response.json();
@@ -69,15 +69,29 @@ function isAnime(item,details,media){
   // origin/language or explicit anime metadata.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
-async function evaluate(item,media,env,countryExclude){
+async function evaluate(item,media,env,countryExclude,languageInclude,languageExclude,certCountry,minAgeRating){
   try{
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
-    const countries=(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase());
+    const countries=[...(item.origin_country||[]),...(details.production_countries||[]).map(c=>c.iso_3166_1||"")].map(c=>String(c).toUpperCase());
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
-    let seriesly=true;
-    if(origin!=="en"&&origin!=="es") seriesly=await hasSeriesly(media,item);
-    return {id:String(item.id),eligible:official(details)&&!isAnime(item,details,media)&&!countryBlocked&&seriesly};
+    const included=(languageInclude||["en","es"]).map(normalizeLanguage);
+    const excluded=(languageExclude||[]).map(normalizeLanguage);
+    const nativeAllowed=included.includes(origin)&&!excluded.includes(origin);
+    const spanishAllowed=included.includes("es")&&!excluded.includes("es");
+    const seriesly=spanishAllowed&&!nativeAllowed?await hasSeriesly(media,item):false;
+    const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
+    const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
+    const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
+      ratings.map(x=>({country:x.iso_3166_1,rating:(x.release_dates||[]).map(r=>r.certification).find(Boolean)}));
+    const selected=[...countryOrder.map(c=>ratingEntries.find(x=>x.country===c)).filter(Boolean),...ratingEntries];
+    const ageMap={ "TV-Y":0,"TV-Y7":7,"TV-G":0,"TV-PG":10,"TV-14":14,"TV-MA":17,
+      "G":0,"U":0,"PG":8,"PG-13":13,"12":12,"12A":12,"14A":14,"15":15,"M":15,"MA15+":15,
+      "18":18,"18A":18,"R":18,"R18+":18,"NC-17":18,"A":0,"B":12,"B-15":15,"C":18,"D":18,
+      "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
+    const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
+    const ageAllowed=selectedRating===undefined||selectedRating>=Number(minAgeRating||13);
+    return {id:String(item.id),eligible:official(details)&&!isAnime(item,details,media)&&!countryBlocked&&(nativeAllowed||seriesly)&&ageAllowed};
   }catch{return {id:String(item.id),eligible:false};}
 }
 export default {
@@ -93,6 +107,9 @@ export default {
       const params=new URLSearchParams(String(body.params||""));
       params.set("page",String(page));
       params.set("api_key",env.TMDB_API_KEY);
+      if(body.country) params.set("with_origin_country",String(body.country).toUpperCase());
+      else params.delete("with_origin_country");
+      params.delete("certification_country");params.delete("certification.gte");
       const discoverUrl=new URL("https://api.themoviedb.org/3/discover/"+media);
       discoverUrl.search=params;
       try {
@@ -101,7 +118,7 @@ export default {
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
-        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude)));
+        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating)));
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
           results:items.filter(item=>eligibleIds.has(String(item.id)))},
