@@ -250,7 +250,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=48;
   const SHARD_WAVE_SIZE=12;
-  const countries=countryInclude.length?countryInclude:[""];
+  const countries=countryInclude.length?[...countryInclude,""]:[""];
   const cursors=countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   const eligible:any[]=[];
   let totalRawResults=0, firstData:any=null, shardsScanned=0;
@@ -261,7 +261,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({media,page:cursor.page,country:cursor.country,params:p.toString(),
-          countryExclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage:upcoming})
+          countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage:upcoming})
       }));
       if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
       return {cursor,data:await response.json() as any};
