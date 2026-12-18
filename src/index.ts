@@ -254,7 +254,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const cursors=countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   const eligible:any[]=[];
   let totalRawResults=0, firstData:any=null, shardsScanned=0;
-  while(eligible.length<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
+  while(new Set(eligible.map(item=>String(item.id))).size<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const jobs=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY)).slice(0,SHARD_WAVE_SIZE);
     if(!jobs.length) break;
     const wave=await Promise.all(jobs.map(async cursor=>{
