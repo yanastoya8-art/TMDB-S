@@ -45,49 +45,95 @@ async function hasSeriesly(media,item){
     return false;
   }
 }
+const JUSTWATCH_SEARCH_QUERY=`query GetSearchTitles(
+  $searchTitlesFilter: TitleFilter!,
+  $country: Country!,
+  $language: Language!,
+  $first: Int!,
+  $filter: OfferFilter!,
+  $offset: Int = 0
+) {
+  popularTitles(country:$country,filter:$searchTitlesFilter,first:$first,sortBy:POPULAR,sortRandomSeed:0,offset:$offset) {
+    edges {
+      node {
+        id
+        objectId
+        objectType
+        content(country:$country,language:$language) {
+          title
+          originalReleaseYear
+          externalIds { tmdbId }
+        }
+        offers(country:$country,platform:WEB,filter:$filter) { audioLanguages }
+      }
+    }
+  }
+}`;
 async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
-  const allowed=(languageInclude||[]).map(normalizeLanguage).filter(code=>["en","es"].includes(code)&&!(languageExclude||[]).map(normalizeLanguage).includes(code));
+  const excluded=(languageExclude||[]).map(normalizeLanguage);
+  const allowed=(languageInclude||[]).map(normalizeLanguage).filter(code=>["en","es"].includes(code)&&!excluded.includes(code));
   if(!allowed.length) return false;
   const key=media+":"+item.id+":"+allowed.sort().join(",");
   const cached=justwatchCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
-  const slug=normalizeTitle(item.name||item.title).replace(/\s+/g,"-");
-  if(!slug) return false;
-  const routes=media==="tv"?["tv-series","tv-show"]:["movie"];
+  const title=item.name||item.title||"";
+  if(!title) return false;
   try{
-    for(const region of ["uk"]){
-      for(const route of routes){
-        const response=await fetch("https://www.justwatch.com/"+region+"/"+route+"/"+slug,{
-          headers:{accept:"text/html","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
-          signal:AbortSignal.timeout(4500),redirect:"follow"
-        });
-        if(!response.ok){justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status});continue;}
-        const html=(await response.text()).slice(0,2_000_000);
-        const source=html.toLowerCase();
-        const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
-          .replace(/<style[\s\S]*?<\/style>/gi," ")
-          .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&nbsp;/gi," ")
-          .replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
-        const title=normalizeTitle(item.name||item.title);
-        if(title.length>=4&&!text.includes(title)){justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status,titleFound:false,snippet:text.slice(0,500)});continue;}
-        let evidence="";
-        const audioIndex=source.indexOf("audio languages");
-        if(audioIndex>=0) evidence=source.slice(audioIndex,audioIndex+1800);
-        const offer=text.match(/(?:cc\s*)?(?:4k|hd|sd)?[^.]{0,180}?\d+\s*(?:season|episodes?)\s*-\s*\d+\s*min\s*-\s*([a-z,() ]{10,500}?)\s*(?:subscription|bundle)/i);
-        if(offer) evidence+=" "+offer[1];
-        if(!evidence.trim()){justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status,titleFound:true,audioIndex,offerFound:!!offer,snippet:text.slice(0,1200)});continue;}
-        const available=(allowed.includes("en")&&/\benglish\b/.test(evidence))||
-          (allowed.includes("es")&&/\bspanish\b/.test(evidence));
-        justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status,titleFound:true,audioIndex,offerFound:!!offer,evidence:evidence.slice(0,800),available});
-        justwatchCache.set(key,{available,expires:Date.now()+6*60*60*1000});
-        return available;
-      }
+    const response=await fetch("https://apis.justwatch.com/graphql",{
+      method:"POST",
+      headers:{"content-type":"application/json","accept":"application/json"},
+      body:JSON.stringify({
+        operationName:"GetSearchTitles",
+        variables:{
+          first:8,
+          searchTitlesFilter:{
+            searchQuery:title,
+            packages:null,
+            includeTitlesWithoutUrl:true,
+            objectTypes:[media==="tv"?"SHOW":"MOVIE"],
+            releaseYear:{min:null,max:null}
+          },
+          country:"GB",
+          language:"en",
+          filter:{bestOnly:true},
+          offset:null
+        },
+        query:JUSTWATCH_SEARCH_QUERY
+      }),
+      signal:AbortSignal.timeout(5000)
+    });
+    const data=await response.json();
+    if(!response.ok||data.errors) {
+      justwatchDiagnostics.set(String(item.id),{status:response.status,errors:data.errors||null});
+      justwatchCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+      return false;
     }
-  }catch{/* try the next region/route or fall through to native-only filtering */}
-  justwatchDiagnostics.set(String(item.id),justwatchDiagnostics.get(String(item.id))||{available:false,reason:"No JustWatch audio evidence"});
-  justwatchCache.set(key,{available:false,expires:Date.now()+15*60*1000});
-  return false;
+    const edges=data.data?.popularTitles?.edges||[];
+    const titleNorm=normalizeTitle(title);
+    const matching=edges.map(edge=>edge.node).filter(node=>{
+      const content=node.content||{};
+      const tmdbId=content.externalIds?.tmdbId;
+      return String(tmdbId)===String(item.id)||
+        (normalizeTitle(content.title||"")===titleNorm&&
+         (!content.originalReleaseYear||!item.first_air_date||
+          Math.abs(Number(String(item.first_air_date).slice(0,4))-Number(content.originalReleaseYear))<=1));
+    });
+    const languages=matching.flatMap(node=>(node.offers||[]).flatMap(offer=>offer.audioLanguages||[]))
+      .map(code=>String(code).toLowerCase());
+    const available=languages.some(code=>
+      (allowed.includes("en")&&code.startsWith("en"))||
+      (allowed.includes("es")&&code.startsWith("es"))
+    );
+    justwatchDiagnostics.set(String(item.id),{status:response.status,matched:matching.length,languages,available});
+    justwatchCache.set(key,{available,expires:Date.now()+(available?6:1)*60*60*1000});
+    return available;
+  }catch(error){
+    justwatchDiagnostics.set(String(item.id),{error:String(error)});
+    justwatchCache.set(key,{available:false,expires:Date.now()+5*60*1000});
+    return false;
+  }
 }
+
 function official(details){
   return (details.production_companies||[]).some(c=>{
     const name=String(c?.name||"").trim().toLowerCase(),id=Number(c?.id);
