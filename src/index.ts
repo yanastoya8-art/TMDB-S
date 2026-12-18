@@ -22,9 +22,7 @@ async function hasSerieslySpanishDub(media:"movie"|"tv", item:any):Promise<boole
     const route=media==="tv"?"serie":"pelicula";
     const slug=title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
     const urls=[
-      "https://seriesly.online/"+route+"/"+encodeURIComponent(String(id)),
-      "https://seriesly.online/"+route+"/"+slug,
-      "https://seriesly.online/?s="+encodeURIComponent(title)
+      "https://seriesly.online/"+route+"/"+encodeURIComponent(String(id))
     ];
     const normalizedTitle=title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
     let available=false;
@@ -240,10 +238,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   // A logical Eclipse page is always 30 eligible titles. Re-scan from TMDB
   // page 1 for stable page boundaries, extending the candidate window until
   // we have enough titles after every local eligibility gate.
-  const targetCount=logicalPage*30;
-  const tmdbPagesPerBatch=3;
-  let nextTmdbPage=1;
-  let totalTmdbPages=500;
+  const targetCount=30;
+  const tmdbPagesPerBatch=1;
+  let nextTmdbPage=logicalPage;
+  let totalTmdbPages=logicalPage;
   let firstData:any=null;
   const eligible:any[]=[];
   async function filterCandidates(candidates:any[]):Promise<any[]> {
@@ -266,37 +264,41 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
       if(!upcoming && minRating!==undefined && Number(item.vote_average||0)<minRating) return false;
       return true;
     });
-    if(countryExclude.length && media==="movie" && filtered.length) {
-      const kept:any[]=[];
-      for(let i=0;i<filtered.length;i+=6) {
-        const batch=filtered.slice(i,i+6);
-        const details=await Promise.all(batch.map((item:any)=>tmdb("/movie/"+item.id,new URLSearchParams(),key).catch(()=>null)));
-        batch.forEach((item:any,index:number)=>{
-          const countries=(details[index]?.production_countries||[]).map((country:any)=>String(country.iso_3166_1||"").toUpperCase());
-          if(!countries.some((country:string)=>countryExclude.includes(country))) kept.push(item);
-        });
-      }
-      filtered=kept;
-    }
-    const animeChecks:boolean[]=[];
+    // One TMDB details request per candidate combines production provenance,
+    // anime classification and movie production-country checks. This avoids
+    // issuing separate detail calls for each filter and stays below the
+    // Cloudflare Workers subrequest ceiling for a single 20-result TMDB page.
+    const detailChecks:any[]=[];
     for(let i=0;i<filtered.length;i+=3) {
       const batch=filtered.slice(i,i+3);
       const checks=await Promise.all(batch.map(async(item:any)=>{
-        if(!(item.genre_ids||[]).map(String).includes("16")) return false;
         try {
           const details=await tmdb("/"+media+"/"+item.id,new URLSearchParams({append_to_response:"keywords"}),key);
+          const companies=Array.isArray(details.production_companies)?details.production_companies:[];
+          const official=companies.some((company:any)=>{
+            const name=String(company?.name||"").trim().toLowerCase();
+            const companyId=Number(company?.id);
+            return !!name && Number.isSafeInteger(companyId) && companyId>0
+              && !/(unknown|unofficial|fan[ -]?made|fan[ -]?film|non[ -]?official)/i.test(name);
+          });
           const keywordData=media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]);
           const keywords=keywordData.map((keyword:any)=>String(keyword.name||"").toLowerCase());
           const countries=(details.production_countries||[]).map((country:any)=>String(country.iso_3166_1||"").toUpperCase());
           const origin=normalizeLanguage(details.original_language||item.original_language||"");
-          return origin==="ja" || countries.includes("JP")
-            || keywords.some((name:string)=>/\\banime\\b|japanese animation|anime series|anime film/.test(name));
-        } catch { return false; }
+          const anime=(item.genre_ids||[]).map(String).includes("16")
+            && (origin==="ja" || countries.includes("JP")
+              || keywords.some((name:string)=>/\\banime\\b|japanese animation|anime series|anime film/.test(name)));
+          const countryBlocked=media==="movie" && countries.some((country:string)=>countryExclude.includes(country));
+          return {id:String(item.id),official,anime,countryBlocked};
+        } catch { return {id:String(item.id),official:false,anime:false,countryBlocked:true}; }
       }));
-      animeChecks.push(...checks);
+      detailChecks.push(...checks);
     }
-    filtered=filtered.filter((item:any,index:number)=>!animeChecks[index]);
-    filtered=await filterKnownOfficialProductions(filtered,media,key);
+    const detailById=new Map(detailChecks.map((entry:any)=>[entry.id,entry]));
+    filtered=filtered.filter((item:any)=>{
+      const detail=detailById.get(String(item.id));
+      return !!detail?.official && !detail.anime && !detail.countryBlocked;
+    });
     const needsSeriesly=filtered.filter((item:any)=>{
       const language=normalizeLanguage(item.original_language||"");
       return language!=="en" && language!=="es";
@@ -308,24 +310,16 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
       return language==="en" || language==="es" || serieslyIds.has(String(item.id));
     });
   }
-  while(nextTmdbPage<=totalTmdbPages && eligible.length<targetCount && nextTmdbPage<=500) {
-    const pagesToFetch=Math.min(tmdbPagesPerBatch,500-nextTmdbPage+1);
-    const batch=await Promise.all(Array.from({length:pagesToFetch},async(_,index)=>{
-      const params=new URLSearchParams(p);
-      params.set("page",String(nextTmdbPage+index));
-      return tmdb(path,params,key);
-    }));
-    if(!firstData) {
-      firstData=batch[0]||{results:[],total_pages:1,total_results:0};
-      totalTmdbPages=Math.min(500,Number(firstData.total_pages||1));
-    }
-    const candidates=batch.flatMap((pageData:any)=>pageData.results||[]);
-    eligible.push(...await filterCandidates(candidates));
-    nextTmdbPage+=batch.length;
-  }
+  // Keep each invocation bounded: one TMDB discovery page (20 candidates),
+  // one details request per candidate, and at most one Seriesly lookup each.
+  // Adaptive multi-page scans exceed the Workers subrequest allowance.
+  const batch=await Promise.all([tmdb(path,new URLSearchParams(p),key)]);
+  firstData=batch[0]||{results:[],total_pages:1,total_results:0};
+  totalTmdbPages=Number(firstData.total_pages||1);
+  eligible.push(...await filterCandidates(firstData.results||[]));
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const data={...firstPage,results:eligible.slice((logicalPage-1)*30,logicalPage*30),
-    total_pages:Math.ceil(Number(firstPage.total_results||0)/30),
+    total_pages:Number(firstPage.total_pages||1),
     total_results:Number(firstPage.total_results||0)};
   let results=data.results;
   // Apply release-date ordering after all local eligibility filters as well,
@@ -339,7 +333,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     });
   }
   results=results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesPerPage:"adaptive",filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesPerPage:1,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
