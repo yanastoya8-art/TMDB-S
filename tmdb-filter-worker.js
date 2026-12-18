@@ -5,16 +5,31 @@ const REPELIS_TTL=6*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 async function tmdbDetails(media,id,env){
-  const key=media+":"+id, cached=cache.get(key);
+  const key=media+":"+id,cached=cache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.value;
   const url=new URL("https://api.themoviedb.org/3/"+media+"/"+id);
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",media==="tv"?"keywords,content_ratings":"keywords,release_dates");
-  const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(2500),cf:{cacheEverything:true,cacheTtl:86400}});
-  if(!response.ok) throw new Error("TMDB detail HTTP "+response.status);
-  const value=await response.json();
-  cache.set(key,{value,expires:Date.now()+CACHE_TTL});
-  return value;
+  let lastError=null;
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(5000),cf:{cacheEverything:true,cacheTtl:86400}});
+      if(!response.ok){
+        lastError=new Error("TMDB detail HTTP "+response.status);
+        if(response.status!==429&&response.status<500) throw lastError;
+        const retryAfter=Number(response.headers.get("Retry-After")||0);
+        if(attempt===0) await new Promise(resolve=>setTimeout(resolve,retryAfter>0?Math.min(1500,retryAfter*1000):300));
+        continue;
+      }
+      const value=await response.json();
+      cache.set(key,{value,expires:Date.now()+CACHE_TTL});
+      return value;
+    }catch(error){
+      lastError=error instanceof Error?error:new Error(String(error));
+      if(attempt===0) await new Promise(resolve=>setTimeout(resolve,300));
+    }
+  }
+  throw lastError||new Error("TMDB detail request failed after retry");
 }
 let repelisTvIndexCache=null;
 let repelisTvIndexPromise=null;
