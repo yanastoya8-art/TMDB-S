@@ -69,7 +69,7 @@ function isAnime(item,details,media){
   // origin/language or explicit anime metadata.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
-async function evaluate(item,media,env,countryExclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage){
+async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage){
   try{
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
@@ -79,7 +79,11 @@ async function evaluate(item,media,env,countryExclude,languageInclude,languageEx
     const excluded=(languageExclude||[]).map(normalizeLanguage);
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const spanishAllowed=!ignoreLanguage&&included.includes("es")&&!excluded.includes("es");
-    const seriesly=spanishAllowed&&!nativeAllowed?await hasSeriesly(media,item):false;
+    // A foreign-language title may qualify through Seriesly even when its
+    // origin country is outside the user's preferred-country list.
+    const seriesly=spanishAllowed?await hasSeriesly(media,item):false;
+    const preferredCountries=(countryInclude||[]).map(x=>String(x).toUpperCase());
+    const countryAllowed=!preferredCountries.length||countries.some(c=>preferredCountries.includes(c))||seriesly;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
@@ -91,7 +95,7 @@ async function evaluate(item,media,env,countryExclude,languageInclude,languageEx
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
     const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
     const ageAllowed=selectedRating===undefined||selectedRating>=Number(minAgeRating||13);
-    return {id:String(item.id),eligible:official(details)&&!isAnime(item,details,media)&&!countryBlocked&&(nativeAllowed||seriesly)&&ageAllowed};
+    return {id:String(item.id),eligible:official(details)&&!isAnime(item,details,media)&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly)&&ageAllowed};
   }catch{return {id:String(item.id),eligible:false};}
 }
 export default {
@@ -118,7 +122,7 @@ export default {
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
-        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
+        const results=await Promise.all(items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.ignoreLanguage)));
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
           results:items.filter(item=>eligibleIds.has(String(item.id)))},
