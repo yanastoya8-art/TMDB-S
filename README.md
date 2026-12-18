@@ -271,9 +271,9 @@ Both discovery endpoints accept:
 - `languageInclude`, `languageExclude`: ISO-639-1 language codes. These are independent from production-country filters.
 - `countryInclude`, `countryExclude`: ISO-3166-1 country codes.
 - `productionInclude`, `productionExclude`: TMDB production-company IDs.
-- `certificationCountry` (defaults to US), `minAgeRating`, optional native `certificationLte`
+- `certificationCountry` (defaults to US), `minAgeRating`, minimum certification floor (defaults to TV-14 for TV and PG-13 for movies), optional override `certificationGte`
 - `excludeCategories`: comma-separated names among `documentary,news,reality,talk,musical`
-- `upcoming=1`: skips language and vote-rating restrictions and prioritizes future release/air dates.
+- `upcoming=1`: skips language and vote-rating restrictions and prioritizes future release/air dates. Age certification and all other filters remain active.
 
 Example:
 ```bash
