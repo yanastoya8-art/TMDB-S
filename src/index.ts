@@ -190,7 +190,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   if(minRating!==undefined) p.set("vote_average.gte",String(minRating));
   const minVotes=num(q.get("minVotes")); if(minVotes!==undefined) p.set("vote_count.gte",String(minVotes));
   const minRuntime=num(q.get("minRuntime")) ?? 20;
-  p.set("with_runtime.gte",String(minRuntime));
+  // TV Discover does not support with_runtime.gte; enforce TV runtime from details.
+  if(media==="movie") p.set("with_runtime.gte",String(minRuntime));
   let genreInclude:string[], genreExclude:string[];
   try {
     genreInclude=genreIds(csv(q.get("genreInclude")),media);
@@ -277,7 +278,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({media,page:cursor.page,country:cursor.country,params:p.toString(),
-          countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,ignoreLanguage:upcoming,debugId:q.get("debugId")})
+          countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming,debugId:q.get("debugId")})
       }));
       if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
       return {cursor,data:await response.json() as any};
