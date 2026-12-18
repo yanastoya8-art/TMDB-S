@@ -8,6 +8,62 @@ const CORS: Record<string,string> = {
 };
 const cache = new Map<string,{expires:number; body:string; status:number}>();
 const TTL = 5 * 60_000;
+const serieslyCache = new Map<string,{expires:number; available:boolean}>();
+const SERIESLY_TTL = 6 * 60 * 60_000;
+
+async function hasSerieslySpanishDub(media:"movie"|"tv", id:number|string):Promise<boolean> {
+  const key=media+":"+String(id);
+  const cached=serieslyCache.get(key);
+  if(cached && cached.expires>Date.now()) return cached.available;
+  try {
+    // Seriesly title routes use TMDB IDs. A title page match is the user's
+    // requested Spanish-dub signal; no player, embed, or stream URL is read.
+    const route=media==="tv"?"serie":"pelicula";
+    const response=await fetch("https://seriesly.online/"+route+"/"+encodeURIComponent(String(id)),{
+      headers:{Accept:"text/html","User-Agent":"Eclipse-TMDB-Metadata/1.0"},
+      signal:AbortSignal.timeout(4500),
+      redirect:"follow"
+    });
+    if(!response.ok) {
+      serieslyCache.set(key,{available:false,expires:Date.now()+SERIESLY_TTL});
+      return false;
+    }
+    const html=(await response.text()).slice(0,1_000_000);
+    const canonical=html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i)?.[1]
+      || html.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i)?.[1]
+      || "";
+    const heading=html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]
+      ?.replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
+      .replace(/&quot;/gi,'"').replace(/\s+/g," ").trim();
+    const canonicalUrl=canonical ? new URL(canonical,"https://seriesly.online") : null;
+    const expectedPrefix="/"+route+"/"+String(id);
+    const path=canonicalUrl?.pathname||"";
+    const nextChar=path.charAt(expectedPrefix.length);
+    const canonicalMatch=Boolean(canonicalUrl
+      && canonicalUrl.hostname==="seriesly.online"
+      && path.startsWith(expectedPrefix)
+      && (nextChar==="" || nextChar==="-"));
+    const available=Boolean(canonicalMatch && heading);
+    serieslyCache.set(key,{available,expires:Date.now()+SERIESLY_TTL});
+    return available;
+  } catch {
+    // Fail closed: if Seriesly cannot be checked, do not treat an unverified
+    // non-English/non-Spanish original-language title as dubbed.
+    serieslyCache.set(key,{available:false,expires:Date.now()+5*60_000});
+    return false;
+  }
+}
+
+async function filterSerieslyDubbed(items:any[],media:"movie"|"tv"):Promise<any[]> {
+  const out:any[]=[];
+  const concurrency=6;
+  for(let i=0;i<items.length;i+=concurrency) {
+    const batch=items.slice(i,i+concurrency);
+    const checks=await Promise.all(batch.map(item=>hasSerieslySpanishDub(media,item.id)));
+    batch.forEach((item,index)=>{if(checks[index]) out.push(item);});
+  }
+  return out;
+}
 const GENRES: Record<string,string> = {
   documentary:"99", news:"10763", reality:"10764", talk:"10767",
   musical:"10402"
@@ -108,8 +164,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   let results=(data.results||[]).filter((item:any)=>{
     const ids=(item.genre_ids||[]).map(String);
     if(excludedIds.some(id=>ids.includes(id))) return false;
-    if(languageInclude.length && !languageInclude.includes(normalizeLanguage(item.original_language||""))) return false;
-    if(languageExclude.includes(normalizeLanguage(item.original_language||""))) return false;
+    const originalLanguage=normalizeLanguage(item.original_language||"");
+    const isEnglishOrSpanish=originalLanguage==="en" || originalLanguage==="es";
+    // English/Spanish originals obey the selected language filter. Other
+    // original languages are admitted only after the Seriesly title lookup.
+    if(isEnglishOrSpanish && languageInclude.length && !languageInclude.includes(originalLanguage)) return false;
+    if(languageExclude.includes(originalLanguage)) return false;
     if(countryExclude.length && media==="tv" && (item.origin_country||[]).some((c:string)=>countryExclude.includes(c.toUpperCase()))) return false;
     if(countryInclude.length && !(item.origin_country||[]).some((c:string)=>countryInclude.includes(c.toUpperCase()))) return false;
     const minY=num(q.get("yearFrom")) ?? 1994;
@@ -134,7 +194,20 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     }
     results=kept;
   }
-  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true}};
+  // For non-English/non-Spanish originals, a matching Seriesly TV/movie page
+  // is the Spanish-dub availability signal. All TMDB filters above remain in
+  // force; Seriesly is only an additional eligibility gate.
+  const nativeAudioEligible=results.filter((item:any)=>{
+    const lang=normalizeLanguage(item.original_language||"");
+    return lang==="en" || lang==="es";
+  });
+  const needsSeriesly=results.filter((item:any)=>{
+    const lang=normalizeLanguage(item.original_language||"");
+    return lang!=="en" && lang!=="es";
+  });
+  const serieslyEligible=await filterSerieslyDubbed(needsSeriesly,media);
+  results=[...nativeAudioEligible,...serieslyEligible].slice(0,30);
+  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,serieslySpanishDubGate:true}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
