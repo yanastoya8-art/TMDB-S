@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eclipse TMDB Filter Tester</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#101116;color:#f4f4f6}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#252738,#101116 55%);min-height:100vh}
+main{max-width:1180px;margin:auto;padding:28px 18px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(25px,4vw,38px);margin:0}.muted{color:#a7a9b5}.panel{background:#1b1d27;border:1px solid #343746;border-radius:16px;padding:18px;margin:20px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+label{display:flex;flex-direction:column;gap:6px;color:#c5c7d1;font-size:13px}
+input,select{width:100%;padding:10px 11px;background:#11131a;color:#fff;border:1px solid #414555;border-radius:9px;font:inherit;min-width:0}
+.check{display:flex;align-items:center;gap:8px;flex-direction:row;padding-top:22px}.check input{width:auto}
+button{border:0;border-radius:10px;padding:11px 16px;background:#8175ee;color:white;font-weight:650;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+#status{font-size:13px;color:#b8bac5}.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:14px}
+.card{background:#1b1d27;border:1px solid #343746;border-radius:12px;overflow:hidden}.card img{width:100%;aspect-ratio:2/3;object-fit:cover;background:#292b36;display:block}
+.info{padding:10px}.name{font-weight:650;line-height:1.3}.meta{font-size:12px;color:#a7a9b5;margin-top:5px}
+.pager{display:flex;justify-content:center;align-items:center;gap:14px;margin:20px 0}.pager button{background:#343746}
+small{color:#a7a9b5}.hint{font-size:12px;color:#9da1af;margin-top:6px}
+</style></head>
+<body><main>
+<div class="top"><div><h1>Eclipse TMDB Filter Tester</h1><p class="muted">Test movie and TV discovery filters against this Worker.</p></div><span class="muted">30 results per page</span></div>
+<section class="panel">
+<div class="grid">
+<label>Media type<select id="media"><option value="movie">Movies</option><option value="tv">TV shows</option></select></label>
+<label>Sort<select id="sort"><option value="popularity.desc">Popularity · descending</option><option value="vote_average.desc">Rating · descending</option><option value="primary_release_date.desc">Release date · newest</option><option value="primary_release_date.asc">Release date · oldest</option></select></label>
+<label>Year from<input id="yearFrom" type="number" value="1994"></label>
+<label>Year to<input id="yearTo" type="number" placeholder="Any"></label>
+<label>Minimum rating<input id="minRating" type="number" min="0" max="10" step=".1" value="6"></label>
+<label>Minimum runtime (minutes)<input id="minRuntime" type="number" min="0" value="20"></label>
+<label>Include genre IDs<input id="genreInclude" placeholder="28,12"></label>
+<label>Exclude genre IDs<input id="genreExclude" placeholder="99,10763"></label>
+<label>Original languages<input id="languageInclude" value="en,es"><span class="hint">ISO-639-1 codes; independent of country.</span></label>
+<label>Exclude languages<input id="languageExclude" placeholder="ja,fr"></label>
+<label>Production countries<input id="countryInclude" placeholder="US,GB,CA"><span class="hint">ISO-3166-1 codes; independent of language.</span></label>
+<label>Exclude countries<input id="countryExclude" placeholder="XX"></label>
+<label>Include production company IDs<input id="productionInclude" placeholder="Company IDs"></label>
+<label>Exclude production company IDs<input id="productionExclude" placeholder="Company IDs"></label>
+<label>Certification country<input id="certificationCountry" value="US"></label>
+<label>Minimum certification<input id="certificationGte" placeholder="TV-14 / PG-13"></label>
+<label>Exclude categories<input id="excludeCategories" value="documentary,news,reality,talk,musical"></label>
+<label class="check"><input id="upcoming" type="checkbox"> Upcoming titles</label>
+<label class="check"><input id="requireTrustedProduction" type="checkbox"> Trusted production only</label>
+<label>Trusted company IDs<input id="trustedProductionCompanies" placeholder="Company IDs"></label>
+</div>
+<div class="actions"><button id="search">Search titles</button><button id="reset" type="button" style="background:#414555">Reset</button><span id="status">Ready</span></div>
+</section>
+<div class="top"><h2>Results</h2><small id="count"></small></div>
+<div id="results" class="results"></div>
+<div class="pager"><button id="prev" disabled>Previous</button><span id="page">Page 1</span><button id="next" disabled>Next</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let page=1,lastPage=1,lastQuery={};
+const fields=["media","sort","yearFrom","yearTo","minRating","minRuntime","genreInclude","genreExclude","languageInclude","languageExclude","countryInclude","countryExclude","productionInclude","productionExclude","certificationCountry","certificationGte","excludeCategories","trustedProductionCompanies"];
+function params(){const p=new URLSearchParams();for(const id of fields){const v=$(id).value.trim();if(v)p.set(id==="sort"?"sort_by":id,v)}if($("upcoming").checked)p.set("upcoming","1");if($("requireTrustedProduction").checked)p.set("requireTrustedProduction","1");p.set("page",String(page));return p}
+function titleOf(x){return x.title||x.name||"Untitled"}
+function yearOf(x){return (x.release_date||x.first_air_date||"").slice(0,4)||"Year unknown"}
+function poster(x){return x.poster_path?"https://image.tmdb.org/t/p/w342"+x.poster_path:""}
+function card(x){const el=document.createElement("article");el.className="card";const img=document.createElement("img");img.loading="lazy";img.alt=titleOf(x);img.src=poster(x)||"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 300'%3E%3Crect width='200' height='300' fill='%23292b36'/%3E%3Ctext x='100' y='150' text-anchor='middle' fill='%23aaa' font-size='14'%3ENo poster%3C/text%3E%3C/svg%3E";const info=document.createElement("div");info.className="info";const name=document.createElement("div");name.className="name";name.textContent=titleOf(x);const meta=document.createElement("div");meta.className="meta";meta.textContent=yearOf(x)+" · ★ "+(x.vote_average??"—")+" · "+(x.original_language||"??");info.append(name,meta);el.append(img,info);return el}
+async function search(){const btn=$("search");btn.disabled=true;$("status").textContent="Loading…";$("results").replaceChildren();try{const media=$("media").value;const response=await fetch("/api/eclipse/"+(media==="movie"?"movies":"tv")+"?"+params().toString());const data=await response.json();if(!response.ok)throw new Error(data.error||"Request failed");(data.results||[]).forEach(x=>$("results").append(card(x)));lastPage=Number(data.total_pages||1);$("count").textContent=(data.results||[]).length+" results returned · "+(data.total_results??"")+" TMDB matches";$("page").textContent="Page "+page+" of "+lastPage;$("prev").disabled=page<=1;$("next").disabled=page>=lastPage;$("status").textContent="Loaded";}catch(e){$("status").textContent=e.message;$("count").textContent="";}finally{btn.disabled=false}}
+$("search").addEventListener("click",()=>{page=1;search()});$("prev").addEventListener("click",()=>{if(page>1){page--;search()}});$("next").addEventListener("click",()=>{if(page<lastPage){page++;search()}});$("reset").addEventListener("click",()=>{location.reload()});
+</script></body></html>
