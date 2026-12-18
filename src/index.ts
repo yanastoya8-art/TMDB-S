@@ -7,6 +7,7 @@ const CORS: Record<string,string> = {
   "Cache-Control":"no-store"
 };
 const cache = new Map<string,{expires:number; body:string; status:number}>();
+const edgeCache = (globalThis as any).caches?.default;
 const TTL = 5 * 60_000;
 const serieslyCache = new Map<string,{expires:number; available:boolean}>();
 const SERIESLY_TTL = 6 * 60 * 60_000;
@@ -233,6 +234,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const cacheQuery=new URLSearchParams(q);
   cacheQuery.delete("_prefetch");
   const cacheKey=path+"?"+p.toString()+"&local="+cacheQuery.toString();
+  const edgeCacheUrl=new URL("/__eclipse_cache",requestUrl.origin);
+  edgeCacheUrl.searchParams.set("key",cacheKey);
+  const edgeCacheRequest=new Request(edgeCacheUrl.toString());
   const cached=cache.get(cacheKey);
   const prefetchNext=()=>{
     if(!ctx || page>=500 || q.get("_prefetch")==="1") return;
@@ -244,6 +248,17 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   if(cached && cached.expires>Date.now()) {
     prefetchNext();
     return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
+  }
+  if(edgeCache) {
+    try {
+      const edgeHit=await edgeCache.match(edgeCacheRequest);
+      if(edgeHit) {
+        const edgeBody=await edgeHit.text();
+        cache.set(cacheKey,{body:edgeBody,status:edgeHit.status,expires:Date.now()+TTL});
+        prefetchNext();
+        return new Response(edgeBody,{status:edgeHit.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"EDGE-HIT"}});
+      }
+    } catch { /* edge cache is an optimization; fall back to the Worker cache */ }
   }
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
@@ -298,6 +313,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,debug:debugInfo,...(q.get("debugId")?{debugQuery:p.toString()}:{}),filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
+  if(edgeCache) {
+    const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
+      "Content-Type":"application/json","Cache-Control":"public, max-age=300"
+    }})).catch(()=>{});
+    if(ctx) ctx.waitUntil(put); else await put;
+  }
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
