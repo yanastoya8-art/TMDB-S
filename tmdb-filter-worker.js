@@ -73,7 +73,7 @@ async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
         const audioIndex=source.indexOf("audio languages");
         if(audioIndex>=0) evidence=source.slice(audioIndex,audioIndex+1800);
         if(!evidence){
-          const offer=text.match(/(?:cc\s*)?(?:4k|hd|sd)?[^.]{0,180}?\\d+\s*(?:season|episodes?)\s*-\s*\\d+\s*min\s*-\s*([a-z,() ]{10,500}?)\s*(?:subscription|bundle)/i);
+          const offer=text.match(/(?:cc\s*)?(?:4k|hd|sd)?[^.]{0,180}?\d+\s*(?:season|episodes?)\s*-\s*\d+\s*min\s*-\s*([a-z,() ]{10,500}?)\s*(?:subscription|bundle)/i);
           if(offer) evidence=offer[1];
         }
         const available=(allowed.includes("en")&&/\benglish\b/.test(evidence))||
