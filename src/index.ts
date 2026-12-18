@@ -8,63 +8,8 @@ const CORS: Record<string,string> = {
 };
 const cache = new Map<string,{expires:number; body:string; status:number}>();
 const edgeCache = (globalThis as any).caches?.default;
-const CACHE_VERSION = "catalogue-v5-runtime-country-audio";
+const CACHE_VERSION = "catalogue-v6-repelis-lat-cast";
 const TTL = 5 * 60_000;
-const serieslyCache = new Map<string,{expires:number; available:boolean}>();
-const SERIESLY_TTL = 6 * 60 * 60_000;
-
-async function hasSerieslySpanishDub(media:"movie"|"tv", item:any):Promise<boolean> {
-  const id=item.id;
-  const key=media+":"+String(id);
-  const cached=serieslyCache.get(key);
-  if(cached && cached.expires>Date.now()) return cached.available;
-  try {
-    const title=String(item.name||item.title||item.original_name||item.original_title||"").trim();
-    if(!title) return false;
-    const route=media==="tv"?"serie":"pelicula";
-    const slug=title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
-    const urls=[
-      "https://seriesly.online/"+route+"/"+encodeURIComponent(String(id))
-    ];
-    const normalizedTitle=title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-    let available=false;
-    for(const url of urls) {
-      try {
-        const response=await fetch(url,{
-          headers:{Accept:"text/html","User-Agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
-          signal:AbortSignal.timeout(5000),
-          redirect:"follow"
-        });
-        if(!response.ok) continue;
-        const html=(await response.text()).slice(0,1_500_000);
-        const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
-          .replace(/<style[\s\S]*?<\/style>/gi," ")
-          .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-          .replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
-        const normalizedPage=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ");
-        if(normalizedPage.includes(normalizedTitle)) { available=true; break; }
-      } catch { /* try the next Seriesly lookup form */ }
-    }
-    serieslyCache.set(key,{available,expires:Date.now()+SERIESLY_TTL});
-    return available;
-  } catch {
-    // Fail closed: if Seriesly cannot be checked, do not treat an unverified
-    // non-English/non-Spanish original-language title as dubbed.
-    serieslyCache.set(key,{available:false,expires:Date.now()+5*60_000});
-    return false;
-  }
-}
-
-async function filterSerieslyDubbed(items:any[],media:"movie"|"tv"):Promise<any[]> {
-  const out:any[]=[];
-  const concurrency=8;
-  for(let i=0;i<items.length;i+=concurrency) {
-    const batch=items.slice(i,i+concurrency);
-    const checks=await Promise.all(batch.map(item=>hasSerieslySpanishDub(media,item)));
-    batch.forEach((item,index)=>{if(checks[index]) out.push(item);});
-  }
-  return out;
-}
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
   action:"28", adventure:"12", animation:"16", comedy:"35", crime:"80",
@@ -315,7 +260,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const data={...firstPage,results:uniqueEligible.slice((logicalPage-1)*30,logicalPage*30),
     total_pages:Math.max(1,Math.ceil(totalRawResults/30)),total_results:totalRawResults};
   let results=data.results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,repelisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   if(edgeCache) {
