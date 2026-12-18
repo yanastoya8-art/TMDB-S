@@ -58,7 +58,7 @@ async function loadRepelisTvIndex(){
       repelisTvIndexCache={ids,expires:Date.now()+REPELIS_TTL};
       return ids;
     }catch(error){
-      repelisTvIndexCache={ids:new Set(),expires:Date.now()+60*1000};
+      repelisTvIndexCache={ids:new Set(),expires:Date.now()+10*60*1000};
       throw error;
     }finally{
       repelisTvIndexPromise=null;
@@ -72,8 +72,6 @@ async function hasRepelisSpanishDub(media,item){
     try{
       const index=await loadRepelisTvIndex();
       if(index.has(String(item.id))) return true;
-      // If the catalogue fetch was incomplete, fall back to the exact title page.
-      if(index.size>=300) return false;
     }catch{/* use the exact title-page fallback below */}
   }
   const cached=repelisCache.get(key);
