@@ -318,7 +318,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   totalTmdbPages=Number(firstData.total_pages||1);
   eligible.push(...await filterCandidates(firstData.results||[]));
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
-  const data={...firstPage,results:eligible.slice((logicalPage-1)*30,logicalPage*30),
+  const data={...firstPage,results:eligible.slice(0,30),
     total_pages:Number(firstPage.total_pages||1),
     total_results:Number(firstPage.total_results||0)};
   let results=data.results;
@@ -333,7 +333,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     });
   }
   results=results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesPerPage:1,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:20,tmdbPagesPerPage:1,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
