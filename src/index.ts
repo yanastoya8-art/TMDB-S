@@ -269,8 +269,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const verdicts:any[]=[];
     // One service-binding call handles up to 12 titles. The subworker performs
     // TMDB detail/keyword and Seriesly lookups under its own subrequest budget.
-    for(let i=0;i<filtered.length;i+=12) {
-      const batch=filtered.slice(i,i+12);
+    for(let i=0;i<filtered.length;i+=16) {
+      const batch=filtered.slice(i,i+16);
       const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/batch",{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({media,items:batch,countryExclude})
@@ -290,7 +290,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // filter subworker in batches. This avoids per-title detail/Seriesly
   // subrequests in the catalogue Worker and stays below its 50-subrequest cap.
   const rawCandidates:any[]=[];
-  const MAX_TMDB_PAGES_PER_REQUEST=12;
+  const MAX_TMDB_PAGES_PER_REQUEST=16;
   while(nextTmdbPage<=totalTmdbPages && eligible.length+rawCandidates.length<targetCount*8
         && nextTmdbPage<=MAX_TMDB_PAGES_PER_REQUEST) {
     const pageParams=new URLSearchParams(p);
