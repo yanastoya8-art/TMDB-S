@@ -14,7 +14,7 @@ input,select{width:100%;padding:10px 11px;background:#11131a;color:#fff;border:1
 .check{display:flex;align-items:center;gap:8px;flex-direction:row;padding-top:22px}.check input{width:auto}
 button{border:0;border-radius:10px;padding:11px 16px;background:#8175ee;color:white;font-weight:650;cursor:pointer}
 button:disabled{opacity:.5;cursor:wait}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
-#status{font-size:13px;color:#b8bac5}.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:14px}
+#status{font-size:13px;color:#b8bac5}.latency{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.metric{background:#11131a;border:1px solid #343746;border-radius:10px;padding:10px 13px;min-width:120px}.metric strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}.metric span{font-size:11px;color:#a7a9b5}.benchrow{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.benchrow label{min-width:130px}.benchlog{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.benchchip{font-size:12px;border:1px solid #414555;border-radius:8px;padding:6px 9px;color:#d7d8df;font-variant-numeric:tabular-nums}.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:14px}
 .card{background:#1b1d27;border:1px solid #343746;border-radius:12px;overflow:hidden}.card img{width:100%;aspect-ratio:2/3;object-fit:cover;background:#292b36;display:block}
 .info{padding:10px}.name{font-weight:650;line-height:1.3}.meta{font-size:12px;color:#a7a9b5;margin-top:5px}
 .pager{display:flex;justify-content:center;align-items:center;gap:14px;margin:20px 0}.pager button{background:#343746}
@@ -47,6 +47,23 @@ small{color:#a7a9b5}.hint{font-size:12px;color:#9da1af;margin-top:6px}
 </div>
 <div class="actions"><button id="search">Search titles</button><button id="reset" type="button" style="background:#414555">Reset</button><span id="status">Ready</span></div>
 </section>
+<section class="panel">
+<div class="top"><div><h2>Load-speed benchmark</h2><p class="muted">Measure the actual API response time using the filters above. The timer includes fetching and parsing JSON, but excludes poster-image loading.</p></div></div>
+<div class="benchrow">
+<label>Test runs<select id="benchRuns"><option value="3">3 requests</option><option value="5" selected>5 requests</option><option value="10">10 requests</option></select></label>
+<button id="benchmark" type="button" style="background:#4b9b82">Run speed test</button>
+<span id="benchStatus" class="muted">Ready to test</span>
+</div>
+<div class="latency">
+<div class="metric"><strong id="lastMs">—</strong><span>Latest request</span></div>
+<div class="metric"><strong id="medianMs">—</strong><span>Median</span></div>
+<div class="metric"><strong id="avgMs">—</strong><span>Average</span></div>
+<div class="metric"><strong id="fastMs">—</strong><span>Fastest</span></div>
+<div class="metric"><strong id="slowMs">—</strong><span>Slowest</span></div>
+</div>
+<div id="benchLog" class="benchlog" aria-live="polite"></div>
+<p class="hint">Tip: the first request may be slower because Seriesly checks can be uncached. Later requests may benefit from the Worker’s in-memory cache; Cloudflare may route requests to different isolates, so cache warm-up is not guaranteed.</p>
+</section>
 <div class="top"><h2>Results</h2><small id="count"></small></div>
 <div id="results" class="results"></div>
 <div class="pager"><button id="prev" disabled>Previous</button><span id="page">Page 1</span><button id="next" disabled>Next</button></div>
@@ -60,6 +77,10 @@ function titleOf(x){return x.title||x.name||"Untitled"}
 function yearOf(x){return (x.release_date||x.first_air_date||"").slice(0,4)||"Year unknown"}
 function poster(x){return x.poster_path?"https://image.tmdb.org/t/p/w342"+x.poster_path:""}
 function card(x){const el=document.createElement("article");el.className="card";const img=document.createElement("img");img.loading="lazy";img.alt=titleOf(x);img.src=poster(x)||"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 300'%3E%3Crect width='200' height='300' fill='%23292b36'/%3E%3Ctext x='100' y='150' text-anchor='middle' fill='%23aaa' font-size='14'%3ENo poster%3C/text%3E%3C/svg%3E";const info=document.createElement("div");info.className="info";const name=document.createElement("div");name.className="name";name.textContent=titleOf(x);const meta=document.createElement("div");meta.className="meta";meta.textContent=yearOf(x)+" · ★ "+(x.vote_average??"—")+" · "+(x.original_language||"??");info.append(name,meta);el.append(img,info);return el}
-async function search(){const btn=$("search");btn.disabled=true;$("status").textContent="Loading…";$("results").replaceChildren();try{const media=$("media").value;const response=await fetch("/api/eclipse/"+(media==="movie"?"movies":"tv")+"?"+params().toString());const data=await response.json();if(!response.ok)throw new Error(data.error||"Request failed");(data.results||[]).forEach(x=>$("results").append(card(x)));lastPage=Number(data.total_pages||1);$("count").textContent=(data.results||[]).length+" results returned · "+(data.total_results??"")+" TMDB matches";$("page").textContent="Page "+page+" of "+lastPage;$("prev").disabled=page<=1;$("next").disabled=page>=lastPage;$("status").textContent="Loaded";}catch(e){$("status").textContent=e.message;$("count").textContent="";}finally{btn.disabled=false}}
-$("search").addEventListener("click",()=>{page=1;search()});$("prev").addEventListener("click",()=>{if(page>1){page--;search()}});$("next").addEventListener("click",()=>{if(page<lastPage){page++;search()}});$("reset").addEventListener("click",()=>{location.reload()});
+async function requestResults(query){const media=$("media").value;const started=performance.now();const response=await fetch("/api/eclipse/"+(media==="movie"?"movies":"tv")+"?"+query.toString(),{cache:"no-store"});const data=await response.json();const elapsed=performance.now()-started;if(!response.ok)throw new Error(data.error||"Request failed ("+response.status+")");return {data,elapsed};}
+function showLatency(ms){$("lastMs").textContent=Math.round(ms)+" ms";}
+async function search(){const btn=$("search");btn.disabled=true;$("status").textContent="Loading…";$("results").replaceChildren();try{const {data,elapsed}=await requestResults(params());(data.results||[]).forEach(x=>$("results").append(card(x)));lastPage=Number(data.total_pages||1);$("count").textContent=(data.results||[]).length+" results returned · "+(data.total_results??"")+" TMDB matches";$("page").textContent="Page "+page+" of "+lastPage;$("prev").disabled=page<=1;$("next").disabled=page>=lastPage;showLatency(elapsed);$("status").textContent="Loaded in "+Math.round(elapsed)+" ms";}catch(e){$("status").textContent=e.message;$("count").textContent="";}finally{btn.disabled=false}}
+function median(values){const a=[...values].sort((x,y)=>x-y);return a.length%2?a[(a.length-1)/2]:(a[a.length/2-1]+a[a.length/2])/2;}
+async function benchmark(){const btn=$("benchmark");const searchBtn=$("search");btn.disabled=true;searchBtn.disabled=true;const total=Number($("benchRuns").value);const base=params();base.set("page","1");const values=[];$("benchLog").replaceChildren();$("benchStatus").textContent="Running 0 / "+total+"…";try{for(let i=0;i<total;i++){const {data,elapsed}=await requestResults(base);values.push(elapsed);const chip=document.createElement("span");chip.className="benchchip";chip.textContent="Run "+(i+1)+": "+Math.round(elapsed)+" ms · "+(data.results||[]).length+" results";$("benchLog").append(chip);$("benchStatus").textContent="Running "+(i+1)+" / "+total+"…";$("lastMs").textContent=Math.round(elapsed)+" ms";}const avg=values.reduce((a,b)=>a+b,0)/values.length;$("medianMs").textContent=Math.round(median(values))+" ms";$("avgMs").textContent=Math.round(avg)+" ms";$("fastMs").textContent=Math.round(Math.min(...values))+" ms";$("slowMs").textContent=Math.round(Math.max(...values))+" ms";$("benchStatus").textContent="Completed · "+total+" requests";}catch(e){$("benchStatus").textContent="Test stopped: "+e.message;}finally{btn.disabled=false;searchBtn.disabled=false;}}
+$("benchmark").addEventListener("click",benchmark);$("search").addEventListener("click",()=>{page=1;search()});$("prev").addEventListener("click",()=>{if(page>1){page--;search()}});$("next").addEventListener("click",()=>{if(page<lastPage){page++;search()}});$("reset").addEventListener("click",()=>{location.reload()});
 </script></body></html>
