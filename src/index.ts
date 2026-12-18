@@ -316,7 +316,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     });
   }
   results=results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesPerPage:tmdbPagesPerEclipsePage,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesPerPage:"adaptive",filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
