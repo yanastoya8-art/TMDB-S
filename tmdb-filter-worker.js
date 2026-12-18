@@ -2,6 +2,7 @@ const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
 const serieslyCache=new Map();
 const justwatchCache=new Map();
+const justwatchDiagnostics=new Map();
 const SERIESLY_TTL=6*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
@@ -60,7 +61,7 @@ async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
           headers:{accept:"text/html","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
           signal:AbortSignal.timeout(4500),redirect:"follow"
         });
-        if(!response.ok) continue;
+        if(!response.ok){justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status});continue;}
         const html=(await response.text()).slice(0,2_000_000);
         const source=html.toLowerCase();
         const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
@@ -68,20 +69,22 @@ async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
           .replace(/<[^>]*>/g," ").replace(/&amp;/gi,"&").replace(/&nbsp;/gi," ")
           .replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").toLowerCase();
         const title=normalizeTitle(item.name||item.title);
-        if(title.length>=4&&!text.includes(title)) continue;
+        if(title.length>=4&&!text.includes(title)){justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status,titleFound:false,snippet:text.slice(0,500)});continue;}
         let evidence="";
         const audioIndex=source.indexOf("audio languages");
         if(audioIndex>=0) evidence=source.slice(audioIndex,audioIndex+1800);
         const offer=text.match(/(?:cc\s*)?(?:4k|hd|sd)?[^.]{0,180}?\d+\s*(?:season|episodes?)\s*-\s*\d+\s*min\s*-\s*([a-z,() ]{10,500}?)\s*(?:subscription|bundle)/i);
         if(offer) evidence+=" "+offer[1];
-        if(!evidence.trim()) continue;
+        if(!evidence.trim()){justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status,titleFound:true,audioIndex,offerFound:!!offer,snippet:text.slice(0,1200)});continue;}
         const available=(allowed.includes("en")&&/\benglish\b/.test(evidence))||
           (allowed.includes("es")&&/\bspanish\b/.test(evidence));
+        justwatchDiagnostics.set(String(item.id),{url:response.url,status:response.status,titleFound:true,audioIndex,offerFound:!!offer,evidence:evidence.slice(0,800),available});
         justwatchCache.set(key,{available,expires:Date.now()+6*60*60*1000});
         return available;
       }
     }
   }catch{/* try the next region/route or fall through to native-only filtering */}
+  justwatchDiagnostics.set(String(item.id),justwatchDiagnostics.get(String(item.id))||{available:false,reason:"No JustWatch audio evidence"});
   justwatchCache.set(key,{available:false,expires:Date.now()+15*60*1000});
   return false;
 }
@@ -128,8 +131,8 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const needsJustWatch=!ignoreLanguage&&included.some(code=>["en","es"].includes(code)&&!excluded.includes(code))&&
       (!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     const justwatch=needsJustWatch&&!earlySeriesly?await hasJustWatchAudio(media,item,included,excluded):false;
-    if(!nativeAllowedFromItem&&!earlySeriesly&&!justwatch) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly&&!justwatch) return {id:String(item.id),eligible:false};
+    if(!nativeAllowedFromItem&&!earlySeriesly&&!justwatch) return {id:String(item.id),eligible:false,...(String(item.id)===String(debugId)?{debug:{id:item.id,itemOrigin,itemCountries,nativeAllowedFromItem,earlySeriesly,justwatch,justwatchDetails:justwatchDiagnostics.get(String(item.id))}}:{})};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly&&!justwatch) return {id:String(item.id),eligible:false,...(String(item.id)===String(debugId)?{debug:{id:item.id,itemOrigin,itemCountries,nativeAllowedFromItem,earlySeriesly,justwatch,justwatchDetails:justwatchDiagnostics.get(String(item.id))}}:{})};
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
