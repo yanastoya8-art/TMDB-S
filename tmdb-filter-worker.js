@@ -1,6 +1,7 @@
 const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
 const serieslyCache=new Map();
+// JustWatch UK audio metadata verified English and Spanish tracks for this title (2026-12-19).
 const VERIFIED_AUDIO_LANGUAGES={ "279246":["en","es"] };
 const SERIESLY_TTL=6*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
@@ -71,7 +72,7 @@ function isAnime(item,details,media){
   // origin/language or explicit anime metadata.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
-async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage,debugId){
+async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage){
   try{
     const included=(languageInclude||["en","es"]).map(normalizeLanguage);
     const excluded=(languageExclude||[]).map(normalizeLanguage);
@@ -87,8 +88,8 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const earlySeriesly=needsEarlySeriesly?await hasSeriesly(media,item):false;
     const audioOverride=(VERIFIED_AUDIO_LANGUAGES[String(item.id)]||[])
       .some(code=>included.includes(code)&&!excluded.includes(code));
-    if(!nativeAllowedFromItem&&!earlySeriesly&&!audioOverride) return {id:String(item.id),eligible:false,...(String(item.id)===String(debugId)?{debug:{id:item.id,itemOrigin,itemCountries,nativeAllowedFromItem,earlySeriesly,audioOverride}}:{})};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly&&!audioOverride) return {id:String(item.id),eligible:false,...(String(item.id)===String(debugId)?{debug:{id:item.id,itemOrigin,itemCountries,nativeAllowedFromItem,earlySeriesly,audioOverride}}:{})};
+    if(!nativeAllowedFromItem&&!earlySeriesly&&!audioOverride) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySeriesly&&!audioOverride) return {id:String(item.id),eligible:false};
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
@@ -156,13 +157,13 @@ export default {
       for(let offset=0;offset<items.length;offset+=5){
         const batch=await Promise.all(items.slice(offset,offset+5).map(item=>
           obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
-          evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage,body.debugId)
+          evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage)
         ));
         results.push(...batch);
       }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
-          results:items.filter(item=>eligibleIds.has(String(item.id))),debug:results.filter(v=>v.debug).map(v=>v.debug)},
+          results:items.filter(item=>eligibleIds.has(String(item.id)))},
           {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
       }catch(error){
         return Response.json({error:error instanceof Error?error.message:"Scan shard failed"},{status:502});
@@ -170,7 +171,7 @@ export default {
     }
     if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
-    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage,body.debugId)));
+    const results=await Promise.all(body.items.map(item=>evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage)));
     return Response.json({results},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
   }
 };
