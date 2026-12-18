@@ -291,7 +291,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // subrequests in the catalogue Worker and stays below its 50-subrequest cap.
   const rawCandidates:any[]=[];
   const MAX_TMDB_PAGES_PER_REQUEST=12;
-  while(nextTmdbPage<=totalTmdbPages && eligible.length+rawCandidates.length<targetCount*4
+  while(nextTmdbPage<=totalTmdbPages && eligible.length+rawCandidates.length<targetCount*8
         && nextTmdbPage<=MAX_TMDB_PAGES_PER_REQUEST) {
     const pageParams=new URLSearchParams(p);
     pageParams.set("page",String(nextTmdbPage));
