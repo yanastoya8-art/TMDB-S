@@ -67,15 +67,18 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const companyExclude=csv(q.get("productionExclude"));
   appendList(p,"with_companies",companyInclude,"|");
   appendList(p,"without_companies",companyExclude,"|");
+  // Eclipse defaults: exclude documentary, news, reality, talk and musical
+  // categories unless the caller explicitly supplies a different list.
+  const excluded=csv(q.get("excludeCategories") ?? "documentary,news,reality,talk,musical");
+  const excludedIds=uniq([...excluded.map(x=>GENRES[x.toLowerCase()]).filter(Boolean),...genreExclude]);
+  appendList(p,"without_genres",excludedIds,"|");
   const certCountry=q.get("certificationCountry")||"US";
   const minAge=q.get("minAgeRating");
   if(minAge && !upcoming) {
     p.set("certification_country",certCountry);
-    // TMDB's ordered certification values differ by media. This supports
-    // common US rating floors; callers may pass a native certification.lte.
-    const nativeLte=q.get("certificationLte");
-    if(nativeLte) p.set("certification.lte",nativeLte);
-    else p.set("certification.lte",media==="tv"?"TV-14":"PG-13");
+    // Minimum age must use certification.gte (not .lte); .lte would admit
+    // younger classifications and invert the intended safety filter.
+    p.set("certification.gte",q.get("certificationGte") || (media==="tv"?"TV-14":"PG-13"));
   }
   const dateField=media==="movie"?"primary_release_date":"first_air_date";
   if(upcoming) {
@@ -89,14 +92,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const cached=cache.get(cacheKey);
   if(cached && cached.expires>Date.now()) return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
   const data=await tmdb(path,p,key);
-  const excluded=csv(q.get("excludeCategories")||"");
-  const excludedIds=uniq([...excluded.map(x=>GENRES[x.toLowerCase()]).filter(Boolean),...genreExclude]);
   let results=(data.results||[]).filter((item:any)=>{
     const ids=(item.genre_ids||[]).map(String);
     if(excludedIds.some(id=>ids.includes(id))) return false;
     if(languageInclude.length && !languageInclude.includes(normalizeLanguage(item.original_language||""))) return false;
     if(languageExclude.includes(normalizeLanguage(item.original_language||""))) return false;
-    if(countryExclude.length && countryExclude.includes(String(item.origin_country?.[0]||"").toUpperCase())) return false;
+    if(countryExclude.length && media==="tv" && (item.origin_country||[]).some((c:string)=>countryExclude.includes(c.toUpperCase()))) return false;
     if(countryInclude.length && !(item.origin_country||[]).some((c:string)=>countryInclude.includes(c.toUpperCase()))) return false;
     if(companyInclude.length || companyExclude.length) {
       // Discover results do not consistently expose production companies.
@@ -109,6 +110,20 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     if(!upcoming && minRating!==undefined && Number(item.vote_average||0)<minRating) return false;
     return true;
   });
+  // Movie discovery rows omit production-country metadata. Resolve details
+  // only when an exclusion list is requested, with bounded concurrency.
+  if(countryExclude.length && media==="movie" && results.length) {
+    const kept:any[]=[];
+    for(let i=0;i<results.length;i+=4) {
+      const batch=results.slice(i,i+4);
+      const details=await Promise.all(batch.map((item:any)=>tmdb("/movie/"+item.id,new URLSearchParams(),key).catch(()=>null)));
+      batch.forEach((item:any,index:number)=>{
+        const countries=(details[index]?.production_countries||[]).map((c:any)=>String(c.iso_3166_1||"").toUpperCase());
+        if(!countries.some((c:string)=>countryExclude.includes(c))) kept.push(item);
+      });
+    }
+    results=kept;
+  }
   const result={...data,results,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
