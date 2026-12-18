@@ -113,11 +113,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const runtimeAllowed=!runtimeValues.length||runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||seriesly||audioOverride)&&ageAllowed&&runtimeAllowed;
-    const debug=String(item.id)===String()?{id:item.id,name:item.name||item.title,origin,countries,
-      isOfficial,anime,countryBlocked,countryAllowed,nativeAllowed,seriesly,audioOverride,eligible,selectedRating,ageAllowed,runtimeValues,runtimeAllowed,
-      genres:item.genre_ids||[],productionCompanies:(details.production_companies||[]).map(c=>c.name),
-      ratings:ratingEntries,keywords:(media==="tv"?(details.keywords?.results||[]):(details.keywords?.keywords||[])).map(k=>k.name)}:undefined;
-    return {id:String(item.id),eligible,...(debug?{debug}:{})};
+    return {id:String(item.id),eligible};
   }catch{return {id:String(item.id),eligible:false};}
 }
 function obviouslyAnime(item,media){
