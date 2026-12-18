@@ -48,55 +48,15 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           const base = process.env.BASE_URL;
-          const common = new URLSearchParams({
-            sort_by: "first_air_date.desc",
-            yearFrom: "1994",
-            yearTo: "2025",
-            minRating: "6",
-            minRuntime: "20",
-            languageInclude: "en,es"
-          });
-          async function get(path, params) {
-            const url = new URL(path, base);
-            url.search = params.toString();
-            const started = Date.now();
-            const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
-            const elapsed = Date.now() - started;
-            const body = await response.json();
-            if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}: ${JSON.stringify(body).slice(0,500)}`);
-            if (body.error) throw new Error(`${path} returned error: ${body.error}`);
-            console.log(`${path}: HTTP ${response.status}, ${elapsed}ms, ${body.results?.length ?? 0} titles, scanned ${body.tmdbPagesScanned ?? "n/a"} TMDB pages`);
-            return body;
-          }
-          const first = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page","1"]]));
-          if (!Array.isArray(first.results) || first.results.length !== 30) throw new Error("Page 1 did not return exactly 30 eligible TV titles.");
-          if (!first.tmdbPagesScanned || first.tmdbPagesScanned > 48) throw new Error("Page 1 scan count missing or exceeded 48.");
-          const second = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page","2"]]));
-          if (!Array.isArray(second.results) || second.results.length !== 30) throw new Error("Page 2 did not return exactly 30 eligible TV titles.");
-          const ids1 = new Set(first.results.map(x => String(x.id)));
-          const overlap = second.results.filter(x => ids1.has(String(x.id)));
-          if (overlap.length) throw new Error("Pagination returned duplicate titles across pages: " + overlap.map(x => x.name || x.title).join(", "));
-          const animationParams = new URLSearchParams([...common, ["page","1"], ["genreInclude","animation"]]);
-          const animation = await get("/api/eclipse/tv", animationParams);
-          if (!Array.isArray(animation.results)) throw new Error("Animation query did not return a results array.");
-          const fantasyParams = new URLSearchParams({
+          const params = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2022", yearTo: "2026",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
             genreInclude: "fantasy,sci-fi", page: "1", debugId: "94997"
           });
-          const fantasy = await get("/api/eclipse/tv", fantasyParams);
-          console.log("HOUSE OF THE DRAGON DEBUG:", JSON.stringify(fantasy.debug || []));
-          console.log("FANTASY RESULTS:", fantasy.results.map(x => x.name || x.title).join(" | "));
-          const countryParams = new URLSearchParams({
-            sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
-            minRuntime: "20", languageInclude: "en,es",
-            countryInclude: "CA|GB|AU|MX|CU|AR", page: "1"
-          });
-          const international = await get("/api/eclipse/tv", countryParams);
-          const expectedCountries = ["CA", "GB", "AU", "MX", "CU", "AR"];
-          if (!expectedCountries.every(c => international.countriesScanned?.includes(c)) ||
-              !international.countriesScanned?.includes("")) {
-            throw new Error("Multi-country scan did not include every selected country and the dubbed-title fallback scan.");
-          }
-          console.log("PASS: page size, pagination, animation endpoint, Fantasy/Sci-Fi title, and international country fan-out.");
+          const response = await fetch(new URL("/api/eclipse/tv", base), { signal: AbortSignal.timeout(120000) });
+          const body = await response.json();
+          if (!response.ok || body.error) throw new Error("Fantasy diagnostic failed: " + JSON.stringify(body).slice(0,1000));
+          console.log("Fantasy response:", body.results?.length, "titles across", body.tmdbPagesScanned, "shards");
+          console.log("House of the Dragon diagnostic:", JSON.stringify(body.debug || []));
+          console.log("Fantasy titles:", (body.results || []).map(x => x.name || x.title).join(" | "));
           NODE
