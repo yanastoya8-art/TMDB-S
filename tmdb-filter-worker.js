@@ -64,7 +64,7 @@ function isAnime(item,details,media){
   // Japanese origin is read from both TV origin_country and movie production
   // countries. Do not classify all animation as anime: require a Japanese
   // origin/language or explicit anime metadata.
-  return animeKeyword || (isAnimation && (origin==="ja"||countries.includes("JP")));
+  return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
 async function evaluate(item,media,env,countryExclude){
   try{
