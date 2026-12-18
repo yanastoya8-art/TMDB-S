@@ -153,7 +153,18 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   const q=requestUrl.searchParams;
   const page=Math.max(1,Math.min(500,Number(q.get("page")||1)));
   const upcoming=bool(q.get("upcoming"));
-  const p=new URLSearchParams({include_adult:"false",include_video:"false",page:String(page),sort_by:q.get("sort_by")||"popularity.desc"});
+  const dateSortField=media==="movie"?"primary_release_date":"first_air_date";
+  const requestedSort=(q.get("sort_by")||q.get("sort")||"popularity.desc").trim().toLowerCase();
+  const sortAliases:Record<string,string>={
+    newest:dateSortField+".desc", "newest first":dateSortField+".desc",
+    oldest:dateSortField+".asc", "oldest first":dateSortField+".asc",
+    "release_date.desc":dateSortField+".desc", "release_date.asc":dateSortField+".asc",
+    "date.desc":dateSortField+".desc", "date.asc":dateSortField+".asc"
+  };
+  let normalizedSort=sortAliases[requestedSort]||requestedSort;
+  if(media==="tv") normalizedSort=normalizedSort.replace(/^primary_release_date\./, "first_air_date.");
+  else normalizedSort=normalizedSort.replace(/^first_air_date\./, "primary_release_date.");
+  const p=new URLSearchParams({include_adult:"false",include_video:"false",page:String(page),sort_by:normalizedSort});
   const yearFrom=num(q.get("yearFrom")) ?? 1994;
   const yearTo=num(q.get("yearTo"));
   if(yearFrom!==undefined) p.set(media==="movie"?"primary_release_date.gte":"first_air_date.gte",String(yearFrom)+"-01-01");
@@ -221,6 +232,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
     const ids=(item.genre_ids||[]).map(String);
     if(excludedIds.some(id=>ids.includes(id))) return false;
     const originalLanguage=normalizeLanguage(item.original_language||"");
+    // TMDB has no separate Anime genre. Keep Japanese animation out of the
+    // general TV/movie catalogue so it is handled by Eclipse's anime provider.
+    const isAnime=ids.includes("16") && (originalLanguage==="ja"
+      || (item.origin_country||[]).some((country:string)=>String(country).toUpperCase()==="JP"));
+    if(isAnime) return false;
     const isEnglishOrSpanish=originalLanguage==="en" || originalLanguage==="es";
     // English/Spanish originals obey the selected language filter. Other
     // original languages are admitted only after the Seriesly title lookup.
@@ -264,8 +280,19 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string):Promise<Re
   results=results.filter((item:any)=>{
     const lang=normalizeLanguage(item.original_language||"");
     return lang==="en" || lang==="es" || serieslyIds.has(String(item.id));
-  }).slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true}};
+  });
+  // Apply release-date ordering after all local eligibility filters as well,
+  // so rejected records cannot leave the visible page out of chronological order.
+  if(normalizedSort===dateSortField+".desc" || normalizedSort===dateSortField+".asc") {
+    const direction=normalizedSort.endsWith(".desc")?-1:1;
+    results.sort((a:any,b:any)=>{
+      const ad=String(a[media==="movie"?"release_date":"first_air_date"]||"");
+      const bd=String(b[media==="movie"?"release_date":"first_air_date"]||"");
+      return ad===bd?0:(ad<bd?-1:1)*direction;
+    });
+  }
+  results=results.slice(0,30);
+  const result={...data,results,page:logicalPage,per_page:30,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,serieslySpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
