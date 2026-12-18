@@ -207,7 +207,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const nextLocalQuery=new URLSearchParams(nextUrl.searchParams);
     nextLocalQuery.delete("_prefetch");
     const nextCacheKey=CACHE_VERSION+":"+path+"?"+nextParams.toString()+"&local="+nextLocalQuery.toString();
-    if(cache.has(nextCacheKey)||inFlightPrefetch.has(nextCacheKey)) return;
+    const nextCached=cache.get(nextCacheKey);
+    if((nextCached&&nextCached.expires>Date.now())||inFlightPrefetch.has(nextCacheKey)) return;
+    if(nextCached) cache.delete(nextCacheKey);
     const pending=browse(nextUrl,media,key,undefined,env,scanSeed,true);
     inFlightPrefetch.set(nextCacheKey,pending);
     ctx.waitUntil(pending.finally(()=>{
