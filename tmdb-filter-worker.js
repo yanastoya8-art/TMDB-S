@@ -11,7 +11,7 @@ async function tmdbDetails(media,id,env){
   const url=new URL("https://api.themoviedb.org/3/"+media+"/"+id);
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",media==="tv"?"keywords,content_ratings":"keywords,release_dates");
-  const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(4500),cf:{cacheEverything:true,cacheTtl:86400}});
+  const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(2500),cf:{cacheEverything:true,cacheTtl:86400}});
   if(!response.ok) throw new Error("TMDB detail HTTP "+response.status);
   const value=await response.json();
   cache.set(key,{value,expires:Date.now()+CACHE_TTL});
@@ -54,7 +54,7 @@ async function hasJustWatchAudio(media,item,languageInclude,languageExclude){
   if(!slug) return false;
   const routes=media==="tv"?["tv-series","tv-show"]:["movie"];
   try{
-    for(const region of ["uk","ca","au"]){
+    for(const region of ["uk"]){
       for(const route of routes){
         const response=await fetch("https://www.justwatch.com/"+region+"/"+route+"/"+slug,{
           headers:{accept:"text/html","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
