@@ -61,7 +61,7 @@ jobs:
           }
           const common = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2026",
-            minRating: "6", minRuntime: "20", languageInclude: "en,es",
+            minRating: "6", minRuntime: "20", minAgeRating: "13", maxAgeRating: "99", languageInclude: "en,es",
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU"
           });
           const first = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page","1"]]));
@@ -166,6 +166,15 @@ jobs:
             throw new Error("1994 TV boundary returned an empty page or a title outside 1994.");
           }
           console.log("PASS 1994 TV boundary:", oldestTv.body.results.length + " eligible titles");
+
+          const oldestMovieParams = new URLSearchParams(movieParams);
+          oldestMovieParams.set("sort_by", "primary_release_date.asc");
+          oldestMovieParams.set("yearTo", "1994");
+          const oldestMovies = await get("/api/eclipse/movies", oldestMovieParams);
+          if (!oldestMovies.body.results?.length || oldestMovies.body.results.some(x => String(x.release_date || "").slice(0,4) !== "1994")) {
+            throw new Error("1994 movie boundary returned an empty page or a title outside 1994.");
+          }
+          console.log("PASS 1994 movie boundary:", oldestMovies.body.results.length + " eligible titles");
 
           const movieSeen = new Set(movies.body.results.map(x => String(x.id)));
           for (const page of [2, 3]) {
