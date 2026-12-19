@@ -123,8 +123,8 @@ jobs:
             genreInclude: "fantasy,sci-fi", page: "1"
           });
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
-          if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
-          console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
+          if (!fantasy.body.results.length || fantasy.body.results.some(x => !(x.genre_ids || []).includes(10765))) throw new Error("Fantasy/Sci-Fi genre filter returned a title outside the selected TV genre.");
+          console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", fantasy.body.results.length + " matching titles");
           const seriesYonkisResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/seriesyonkis-health", { signal: AbortSignal.timeout(60000) });
           const seriesYonkis = await seriesYonkisResponse.json();
           if (!seriesYonkisResponse.ok || !seriesYonkis.ok ||
