@@ -165,10 +165,10 @@ jobs:
           const international = await get("/api/eclipse/tv", countryParams);
           const expected = ["US","GB","CA","AU","MX","ES","AR","CU"];
           if (!expected.every(c => international.body.countriesScanned?.includes(c)) ||
-              !international.body.countriesScanned?.includes("")) {
-            throw new Error("Country fan-out omitted a selected market or the dubbed-title fallback scan.");
+              !international.body.results?.length || international.body.results.length > 30) {
+            throw new Error("Global TMDB scan omitted a selected market or returned an invalid page.");
           }
-          console.log("PASS international fan-out:", international.ms + "ms", international.body.countriesScanned.join(","));
+          console.log("PASS global scan and selected markets:", international.ms + "ms", international.body.countriesScanned.join(","));
 
           const ratingParams = new URLSearchParams(common);
           ratingParams.set("sort_by", "vote_average.desc");
