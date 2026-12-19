@@ -27,7 +27,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
       try {
         const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
           method:"POST",headers:{"content-type":"application/json"},
-          body:JSON.stringify({...payload,offset,limit}),signal:AbortSignal.timeout(12_000)
+          body:JSON.stringify({...payload,offset,limit}),signal:AbortSignal.timeout(20_000)
         }));
         if(response.ok) return await response.json();
         const detail=(await response.text()).slice(0,240);
