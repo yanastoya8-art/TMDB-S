@@ -145,6 +145,12 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // TMDB details when SpanishDB cannot verify the Spanish-dub exception.
     const needsSpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     const details=await tmdbDetails(media,item.id,env);
+    const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
+    const editorialKeywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
+      .map((keyword:any)=>String(keyword.name||"").toLowerCase());
+    if(/\\bpodcast\\b/.test(editorialText)||editorialKeywords.some((keyword:string)=>keyword.includes("podcast"))) {
+      return {id:String(item.id),eligible:false};
+    }
     const spanishAudio=needsSpanishAudio?await hasSpanishDub(media,{...item,translations:details.translations},env):false;
     if(!nativeAllowedFromItem&&!spanishAudio) return {id:String(item.id),eligible:false};
     if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false};
