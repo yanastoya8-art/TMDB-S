@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v33-single-global-stream";
+const CACHE_VERSION = "catalogue-v34-resumable-scan-waves";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -315,6 +315,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
+  const MAX_SCAN_SHARDS_PER_INVOCATION=40;
+  let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_COUNTRY=120;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
   const countries=[""];
@@ -358,20 +360,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   };
   const hasCompleteSortedPrefix=()=>{
     const unique=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
-    if(unique.length<targetCount) return false;
-    if(!sortMatch) return true;
-    sortItems(unique);
-    const cutoff=sortValue(unique[targetCount-1]);
-    if(cutoff===undefined) return false;
-    return cursors.every(cursor=>{
-      if(cursor.page>Math.min(cursor.totalPages,MAX_TMDB_PAGES_PER_COUNTRY)) return true;
-      const boundary=normalizeSortValue(cursor.boundary);
-      if(boundary===undefined) return false;
-      const comparison=compareSortValues(cutoff,boundary);
-      return sortDirection===-1?comparison>=0:comparison<=0;
-    });
+    // A single global TMDB stream already arrives in the requested sort order.
+    // Once it contains the requested eligible prefix, no country merge remains.
+    return unique.length>=targetCount;
   };
-  while(!hasCompleteSortedPrefix() && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
+  while(!hasCompleteSortedPrefix() &&
+        shardsScannedThisRequest<MAX_SCAN_SHARDS_PER_INVOCATION &&
+        cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
@@ -407,6 +402,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
           eligible.push(...selected);
         }
         shardsScanned++;
+        shardsScannedThisRequest++;
       }
       entry.cursor.page=Math.max(entry.cursor.page,entry.pages[entry.pages.length-1]+1,entry.cursor.totalPages+1>entry.pages[entry.pages.length-1]?entry.pages[entry.pages.length-1]+1:entry.cursor.totalPages+1);
     }
