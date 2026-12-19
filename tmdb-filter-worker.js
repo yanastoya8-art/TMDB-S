@@ -61,23 +61,26 @@ async function tmdbDetails(media,id,env){
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
   let lastError;
-  for(let attempt=0;attempt<2;attempt++){
+  for(let attempt=0;attempt<4;attempt++){
     try{
-      const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000)});
+      const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12000)});
       const text=await response.text();
       if(!response.ok){
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
         if(response.status!==429&&response.status<500) throw lastError;
-      }else{
-        const details=JSON.parse(text);
-        detailsCache.set(cacheKey,{value:details,expires:Date.now()+CACHE_TTL});
-        return details;
+        const retryAfter=Number(response.headers.get("Retry-After")||0);
+        const delay=retryAfter>0?Math.min(8000,retryAfter*1000):Math.min(6000,750*Math.pow(2,attempt));
+        if(attempt<3) await new Promise(resolve=>setTimeout(resolve,delay));
+        continue;
       }
+      const details=JSON.parse(text);
+      detailsCache.set(cacheKey,{value:details,expires:Date.now()+CACHE_TTL});
+      return details;
     }catch(error){
       lastError=error instanceof Error?error:new Error(String(error));
       if(lastError.message.startsWith("TMDB details HTTP ")&&!/HTTP (429|5\\d\\d):/.test(lastError.message)) throw lastError;
+      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,750*Math.pow(2,attempt)));
     }
-    if(attempt<1) await new Promise(resolve=>setTimeout(resolve,400*Math.pow(2,attempt)));
   }
   throw lastError||new Error("TMDB details request failed");
 }
@@ -230,8 +233,9 @@ export default {
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
       // Keep each 10-title half below the Workers Free external-subrequest ceiling.
-      for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=5){
-        const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+5).map(item=>
+      // Keep only two title-detail lookups active at once to avoid TMDB 429 bursts.
+      for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=2){
+        const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+2).map(item=>
           obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
           evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage)
         ));
