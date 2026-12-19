@@ -261,10 +261,10 @@ export default {
         const limit=Math.max(1,Math.min(20,Number(body.limit)||20));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
-      // Keep each 10-title half below the Workers Free external-subrequest ceiling.
-      // Keep only two title-detail lookups active at once to avoid TMDB 429 bursts.
-      for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=2){
-        const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+2).map(item=>
+      // Four concurrent detail lookups reduce cold-page latency while keeping
+      // the 20-title shard below the Workers Free outbound-subrequest ceiling.
+      for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=4){
+        const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+4).map(item=>
           obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
           evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)
         ));
