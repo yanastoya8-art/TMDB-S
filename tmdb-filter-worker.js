@@ -44,7 +44,13 @@ async function hasSpanishDub(media,item,env){
     const entries=await loadSeriesYonkisCatalogue(media,env);
     const available=entries.some(entry=>nameSet.has(entry.normalized)&&
       (!entry.year||!year||Math.abs(entry.year-year)<=1));
-    spanishAudioCache.set(key,{available,expires:Date.now()+(available?SERIESYONKIS_TTL:60*60*1000)});
+    // A title-only miss is not definitive: TMDB translations may provide the
+    // Spanish catalogue spelling. Cache positives immediately, but cache a
+    // negative only after translation metadata has been checked.
+    const hasTranslations=Array.isArray(item.translations?.translations);
+    if(available||hasTranslations) {
+      spanishAudioCache.set(key,{available,expires:Date.now()+(available?SERIESYONKIS_TTL:60*60*1000)});
+    }
     return available;
   }catch{
     spanishAudioCache.set(key,{available:false,expires:Date.now()+60*1000});
@@ -63,7 +69,14 @@ async function tmdbDetails(media,id,env){
   let lastError;
   for(let attempt=0;attempt<4;attempt++){
     try{
-      const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12000)});
+      const response=await fetch(url,{
+        headers:{accept:"application/json"},
+        signal:AbortSignal.timeout(12000),
+        // TMDB detail payloads are shared across users and filter profiles.
+        // Cache at Cloudflare's edge as well as in isolate memory so a cold
+        // Worker instance does not repeat hundreds of identical detail calls.
+        cf:{cacheEverything:true,cacheTtl:86400}
+      });
       const text=await response.text();
       if(!response.ok){
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
@@ -96,7 +109,7 @@ async function tvEpisodeRuntimeValues(id,details,env){
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   let values=[];
   try{
-    const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000)});
+    const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000),cf:{cacheEverything:true,cacheTtl:86400}});
     if(response.ok){
       const data=await response.json();
       values=(data.episodes||[]).map(e=>Number(e.runtime)).filter(x=>Number.isFinite(x)&&x>0);
@@ -144,14 +157,35 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // Reject foreign-language / out-of-region candidates before fetching full
     // TMDB details when SpanishDB cannot verify the Spanish-dub exception.
     const needsSpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
+    // Reject candidates using Discover's cheap fields before any detail
+    // subrequest. This is the same metadata-first pattern used by MyDubList-S.
+    if(!ignoreLanguage&&!nativeAllowedFromItem&&!spanishAllowed) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAllowed) return {id:String(item.id),eligible:false};
+    if((countryExclude||[]).some(code=>itemCountries.includes(String(code).toUpperCase()))) return {id:String(item.id),eligible:false};
+    let spanishAudio=false;
+    if(needsSpanishAudio) {
+      spanishAudio=await hasSpanishDub(media,item,env);
+      if(!spanishAudio&&!nativeAllowedFromItem) {
+        // Translation aliases are the only reason to pay for a detail lookup
+        // for an otherwise foreign-language candidate.
+      } else if(!spanishAudio&&media==="tv"&&!itemInPreferredCountry) {
+        // Keep checking translations for out-of-region Spanish-dub candidates.
+      }
+    }
+    if(needsSpanishAudio&&spanishAudio===false) {
+      // If the quick title check missed, details may expose translated titles.
+      // Continue only for candidates that could pass the language/country gate.
+    }
     const details=await tmdbDetails(media,item.id,env);
+    if(needsSpanishAudio&&!spanishAudio) {
+      spanishAudio=await hasSpanishDub(media,{...item,translations:details.translations},env);
+    }
     const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
     const editorialKeywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
       .map(keyword=>String(keyword.name||"").toLowerCase());
     if(/\bpodcast\b/.test(editorialText)||editorialKeywords.some(keyword=>keyword.includes("podcast"))) {
       return {id:String(item.id),eligible:false};
     }
-    const spanishAudio=needsSpanishAudio?await hasSpanishDub(media,{...item,translations:details.translations},env):false;
     if(!nativeAllowedFromItem&&!spanishAudio) return {id:String(item.id),eligible:false};
     if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false};
     const origin=normalizeLanguage(details.original_language||item.original_language);
