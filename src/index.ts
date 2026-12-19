@@ -31,7 +31,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   }
   throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v13-seriesyonkis-catalogue";
+const CACHE_VERSION = "catalogue-v14-seriesyonkis-stable-pagination";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -288,19 +288,34 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
-  if(normalizedSort===dateSortField+".desc" || normalizedSort===dateSortField+".asc") {
-    const direction=normalizedSort.endsWith(".desc")?-1:1;
-    eligible.sort((a:any,b:any)=>{
-      const ad=String(a[media==="movie"?"release_date":"first_air_date"]||"");
-      const bd=String(b[media==="movie"?"release_date":"first_air_date"]||"");
-      return ad===bd?0:(ad<bd?-1:1)*direction;
-    });
-  } else if(normalizedSort==="popularity.desc" || normalizedSort==="popularity.asc") {
-    const direction=normalizedSort.endsWith(".desc")?-1:1;
-    eligible.sort((a:any,b:any)=>(Number(a.popularity||0)-Number(b.popularity||0))*direction);
-  }
+  const sortItems=(items:any[])=>{
+    if(normalizedSort===dateSortField+".desc" || normalizedSort===dateSortField+".asc") {
+      const direction=normalizedSort.endsWith(".desc")?-1:1;
+      items.sort((a:any,b:any)=>{
+        const ad=String(a[media==="movie"?"release_date":"first_air_date"]||"");
+        const bd=String(b[media==="movie"?"release_date":"first_air_date"]||"");
+        return ad===bd?0:(ad<bd?-1:1)*direction;
+      });
+    } else if(normalizedSort==="popularity.desc" || normalizedSort==="popularity.asc") {
+      const direction=normalizedSort.endsWith(".desc")?-1:1;
+      items.sort((a:any,b:any)=>(Number(a.popularity||0)-Number(b.popularity||0))*direction);
+    }
+    return items;
+  };
   const uniqueEligible=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
-  const data={...firstPage,results:uniqueEligible.slice((logicalPage-1)*30,logicalPage*30),
+  let orderedEligible=uniqueEligible;
+  if(Array.isArray(seed?.eligible)){
+    // Keep already-published pages stable. New country/page shards can contain
+    // titles that sort ahead of the previous page; re-sorting the full set would
+    // shift page boundaries and repeat titles on the next page.
+    const previousIds=new Set(seed.eligible.map((item:any)=>String(item.id)));
+    const additions=uniqueEligible.filter(item=>!previousIds.has(String(item.id)));
+    sortItems(additions);
+    orderedEligible=[...seed.eligible,...additions];
+  } else {
+    sortItems(orderedEligible);
+  }
+  const data={...firstPage,results:orderedEligible.slice((logicalPage-1)*30,logicalPage*30),
     total_pages:Math.max(1,Math.ceil(totalRawResults/30)),total_results:totalRawResults};
   let results=data.results.slice(0,30);
   const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,repelisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
@@ -315,7 +330,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
-  prefetchNext({eligible:uniqueEligible,cursors,totalRawResults,firstData,shardsScanned});
+  prefetchNext({eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
 }
 export default {
