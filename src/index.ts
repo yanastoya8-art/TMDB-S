@@ -513,7 +513,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const totalKnown=publishedIds.size+unservedEligible.length;
   const eligibleTotalPages=Math.max(1,Math.ceil(totalKnown/30));
   const results=unservedEligible.slice(0,30);
-  const nextPublishedIds=[...publishedIds,...results.map(item=>String(item.id))];
+  const nextPublishedIds=results.length<30&&hasMore
+    ?[...publishedIds]
+    :[...publishedIds,...results.map(item=>String(item.id))];
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
