@@ -48,7 +48,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   // a logical 30-title page.
   return await scanPart(0,20);
 }
-const CACHE_VERSION = "catalogue-v25-full-sort-field-order";
+const CACHE_VERSION = "catalogue-v26-sort-regex-fix";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -376,7 +376,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   }
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const sortItems=(items:any[])=>{
-    const match=normalizedSort.match(/^([a-z_]+)\\.(asc|desc)$/);
+    const match=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
     if(!match) return items;
     const field=match[1], direction=match[2]==="desc"?-1:1;
     const value=(item:any):string|number|undefined=>{
