@@ -48,7 +48,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   // a logical 30-title page.
   return await scanPart(0,20);
 }
-const CACHE_VERSION = "catalogue-v26-sort-regex-fix";
+const CACHE_VERSION = "catalogue-v27-published-page-sort";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -403,34 +403,35 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     return items;
   };
   const uniqueEligible=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
-  let orderedEligible=uniqueEligible;
-  if(Array.isArray(seed?.eligible)){
-    // Keep already-published pages stable. New country/page shards can contain
-    // titles that sort ahead of the previous page; re-sorting the full set would
-    // shift page boundaries and repeat titles on the next page.
-    const previousIds=new Set(seed.eligible.map((item:any)=>String(item.id)));
-    const additions=uniqueEligible.filter(item=>!previousIds.has(String(item.id)));
-    sortItems(additions);
-    orderedEligible=[...seed.eligible,...additions];
-  } else {
-    sortItems(orderedEligible);
+  // Track IDs already returned on earlier logical pages. Re-sort every
+  // not-yet-published candidate after each scan wave, so newly discovered
+  // country shards cannot make later pages violate the selected sort order.
+  const publishedIds=new Set<string>(Array.isArray(seed?.publishedIds)?seed.publishedIds.map(String):[]);
+  if(!Array.isArray(seed?.publishedIds)&&logicalPage>1){
+    sortItems(uniqueEligible);
+    for(const item of uniqueEligible.slice(0,(logicalPage-1)*30)) publishedIds.add(String(item.id));
   }
+  const unservedEligible=uniqueEligible.filter(item=>!publishedIds.has(String(item.id)));
+  sortItems(unservedEligible);
   // Raw TMDB totals include titles rejected by Eclipse filters, so they cannot
   // be used as the client's continuation signal. Report only pages that can
   // actually be served from eligible results, or indicate one more page while
   // an upstream country cursor still has unscanned source pages.
-  const hasMoreEligible = orderedEligible.length > logicalPage*30;
-  const hasUnscannedSource = cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
-  const hasMore = hasMoreEligible || hasUnscannedSource;
-  const eligibleTotalPages = Math.max(1,Math.ceil(orderedEligible.length/30));
-  const data={...firstPage,results:orderedEligible.slice((logicalPage-1)*30,logicalPage*30),
+  const hasMoreEligible=unservedEligible.length>30;
+  const hasUnscannedSource=cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
+  const hasMore=hasMoreEligible||hasUnscannedSource;
+  const totalKnown=publishedIds.size+unservedEligible.length;
+  const eligibleTotalPages=Math.max(1,Math.ceil(totalKnown/30));
+  const results=unservedEligible.slice(0,30);
+  const nextPublishedIds=[...publishedIds,...results.map(item=>String(item.id))];
+  const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
-    total_results:orderedEligible.length};
-  let results=data.results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,has_more:hasMore,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+    total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
+    tmdbPagesScanned:shardsScanned,countriesScanned:countries,
+    filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
-  const nextScanSeed={eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
+  const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
   if(edgeCache) {
     const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
@@ -443,7 +444,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
-  prefetchNext({eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset});
+  prefetchNext({eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
 }
 export default {
