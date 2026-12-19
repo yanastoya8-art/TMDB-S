@@ -383,11 +383,16 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
     // country streams, scan one page per country to preserve balanced coverage.
-    const jobs=Array.from({length:Math.min(SHARD_WAVE_SIZE,active.length)},(_,i)=>{
-      const cursor=active[(countryWaveOffset+i)%active.length];
-      const first=cursor.page;
+    const singleStream=active.length===1;
+    const remainingBudget=MAX_SCAN_SHARDS_PER_INVOCATION-shardsScannedThisRequest;
+    const jobCount=singleStream
+      ? Math.min(SHARD_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_COUNTRY)-active[0].page+1)
+      : Math.min(SHARD_WAVE_SIZE,remainingBudget,active.length);
+    const jobs=Array.from({length:Math.max(1,jobCount)},(_,i)=>{
+      const cursor=singleStream?active[0]:active[(countryWaveOffset+i)%active.length];
+      const first=cursor.page+(singleStream?i:0);
       const last=Math.min(first,cursor.totalPages,MAX_TMDB_PAGES_PER_COUNTRY);
-      return {cursor,pages:Array.from({length:Math.max(1,last-first+1)},(_,offset)=>first+offset)};
+      return {cursor,pages:[first]};
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
