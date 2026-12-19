@@ -264,10 +264,10 @@ export default {
         const limit=Math.max(1,Math.min(20,Number(body.limit)||20));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
-        // Four concurrent details calls keep two 20-title pages under the
-        // Workers Free subrequest ceiling when combined into one invocation.
-        for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=4){
-          const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+4).map(item=>
+        // Two concurrent detail lookups avoid TMDB 429 bursts while the
+        // two-page batch stays within the Workers Free subrequest ceiling.
+        for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=2){
+          const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+2).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
             evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)
           ));
