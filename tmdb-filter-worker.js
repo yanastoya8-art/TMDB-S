@@ -2,51 +2,58 @@ const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
 const spanishAudioCache=new Map();
 const SPANISH_AUDIO_TTL=6*60*60*1000;
-const spanishCatalogueCache=new Map();
-function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
-function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace(/_/g,"-").split("-")[0];}
-function titleSlug(v){return normalizeTitle(v).replace(/\s+/g,"-");}
-async function loadSpanishDbCatalogue(media,dialect){
-  const key=media+":"+dialect,cached=spanishCatalogueCache.get(key);
+const seriesYonkisCatalogueCache=new Map();
+const seriesYonkisCatalogueLoads=new Map();
+const SERIESYONKIS_TTL=12*60*60*1000;
+function seriesYonkisSitemapUrl(value){
+  try{return new URL(value).hostname==="seriesyonkis.cx"?value:null;}catch{return null;}
+}
+async function loadSeriesYonkisCatalogue(media){
+  const key=media==="movie"?"movie":"tv";
+  const cached=seriesYonkisCatalogueCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.entries;
-  const region=dialect==="latino"?"latin-america":"spain";
-  const type=media==="tv"?"tv-shows":"movies";
-  const entries=[];
-  // SpanishDB renders a public HTML table; the title and Dubbed audio label
-  // are in table cells, and some catalogue variants do not expose row links.
-  for(let page=1;page<=8;page++){
-    const url=new URL("https://www.spanishdb.com/browse/"+region+"/"+type);
-    if(page>1) url.searchParams.set("page",String(page));
-    const beforePage=new Set(entries.map(x=>x.title)).size;
-    const response=await fetch(url,{headers:{accept:"text/html","user-agent":"Mozilla/5.0 Eclipse metadata checker"},signal:AbortSignal.timeout(6000),cf:{cacheEverything:true,cacheTtl:21600}});
-    if(!response.ok) throw new Error("SpanishDB HTTP "+response.status);
-    const html=await response.text();
-    const rowPattern=/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
-    let match;
-    while((match=rowPattern.exec(html))){
-      const row=match[1];
-      if(!/dubbed audio/i.test(row)) continue;
-      const cells=[...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(x=>x[1]);
-      const statusIndex=cells.findIndex(cell=>/dubbed audio/i.test(cell));
-      if(statusIndex<0) continue;
-      const cleanCell=cell=>cell.replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi," ")
-        .replace(/<[^>]+>/g," ").replace(/dubbed audio|original audio/gi," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&")
-        .replace(/&#39;|&apos;/gi,"'").replace(/&quot;/gi,'"')
-        .replace(/\s+/g," ").trim();
-      let title=cleanCell(cells[statusIndex]);
-      // Some SpanishDB table layouts put the audio label in its own cell;
-      // in that case, the title is the nearest non-empty cell immediately before it.
-      if(!title){
-        for(let i=statusIndex-1;i>=0&&!title;i--) title=cleanCell(cells[i]);
+  const pending=seriesYonkisCatalogueLoads.get(key);
+  if(pending) return pending;
+  const load=(async()=>{
+    const headers={accept:"application/xml,text/xml,text/plain","user-agent":"Mozilla/5.0 Eclipse catalogue metadata checker"};
+    const indexResponse=await fetch("https://seriesyonkis.cx/sitemap_index.xml",{
+      headers,signal:AbortSignal.timeout(10000),cf:{cacheEverything:true,cacheTtl:21600}
+    });
+    if(!indexResponse.ok) throw new Error("SeriesYonkis sitemap index HTTP "+indexResponse.status);
+    const indexXml=await indexResponse.text();
+    const prefix=key==="movie"?"movies-sitemap":"tvshows-sitemap";
+    const sitemapUrls=[...indexXml.matchAll(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi)]
+      .map(match=>seriesYonkisSitemapUrl(match[1].trim()))
+      .filter(Boolean)
+      .filter(value=>new RegExp("/"+prefix+"\\\\d*\\\\.xml$","i").test(new URL(value).pathname));
+    if(!sitemapUrls.length) throw new Error("No SeriesYonkis "+key+" catalogues found in sitemap index");
+    const pages=await Promise.all(sitemapUrls.map(async sitemapUrl=>{
+      const response=await fetch(sitemapUrl,{headers,signal:AbortSignal.timeout(12000),cf:{cacheEverything:true,cacheTtl:21600}});
+      if(!response.ok) throw new Error("SeriesYonkis sitemap HTTP "+response.status);
+      return response.text();
+    }));
+    const entries=[];
+    for(const xml of pages){
+      for(const match of xml.matchAll(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi)){
+        try{
+          const url=new URL(match[1].trim());
+          if(url.hostname!=="seriesyonkis.cx") continue;
+          const pathParts=url.pathname.split("/").filter(Boolean);
+          const slug=decodeURIComponent(pathParts[pathParts.length-1]||"").replace(/\\/$/,"");
+          const yearMatch=slug.match(/-(19\\d{2}|20\\d{2})$/);
+          const baseSlug=yearMatch?slug.slice(0,-5):slug;
+          const normalized=normalizeTitle(baseSlug.replace(/-/g," "));
+          if(normalized) entries.push({normalized,year:yearMatch?Number(yearMatch[1]):null});
+        }catch{/* Ignore malformed sitemap entries. */}
       }
-      if(title&&!/^(dubbed audio|original audio|more details)$/i.test(title))
-        entries.push({title,normalized:normalizeTitle(title),dialect});
     }
-    if(new Set(entries.map(x=>x.title)).size===beforePage) break;
-  }
-  const unique=[...new Map(entries.map(x=>[x.normalized,x])).values()];
-  spanishCatalogueCache.set(key,{entries:unique,expires:Date.now()+SPANISH_AUDIO_TTL});
-  return unique;
+    const unique=[...new Map(entries.map(entry=>[entry.normalized+":"+(entry.year||""),entry])).values()];
+    if(!unique.length) throw new Error("SeriesYonkis "+key+" sitemap catalogue was empty");
+    seriesYonkisCatalogueCache.set(key,{entries:unique,expires:Date.now()+SERIESYONKIS_TTL});
+    return unique;
+  })();
+  seriesYonkisCatalogueLoads.set(key,load);
+  try{return await load;}finally{if(seriesYonkisCatalogueLoads.get(key)===load)seriesYonkisCatalogueLoads.delete(key);}
 }
 async function hasSpanishDub(media,item){
   const key=media+":"+String(item.id);
@@ -54,14 +61,15 @@ async function hasSpanishDub(media,item){
   if(cached&&cached.expires>Date.now()) return cached.available;
   try{
     const translations=Array.isArray(item.translations?.translations)?item.translations.translations:[];
-    const names=[item.title,item.name,item.original_title,item.original_name,...translations.map(t=>t.data?.title||t.data?.name)].filter(Boolean).map(normalizeTitle);
-    const slugs=new Set(names.map(titleSlug));
-    const [latino,castellano]=await Promise.all([
-      loadSpanishDbCatalogue(media,"latino"),
-      loadSpanishDbCatalogue(media,"castellano")
-    ]);
-    const available=[...latino,...castellano].some(entry=>names.includes(entry.normalized)||slugs.has(entry.normalized));
-    spanishAudioCache.set(key,{available,expires:Date.now()+(available?SPANISH_AUDIO_TTL:60*60*1000)});
+    const names=[item.title,item.name,item.original_title,item.original_name,...translations.map(t=>t.data?.title||t.data?.name)]
+      .filter(Boolean).map(normalizeTitle).filter(Boolean);
+    const nameSet=new Set(names);
+    const date=String(item.release_date||item.first_air_date||"").slice(0,4);
+    const year=date&&/^\\d{4}$/.test(date)?Number(date):null;
+    const entries=await loadSeriesYonkisCatalogue(media);
+    const available=entries.some(entry=>nameSet.has(entry.normalized)&&
+      (!entry.year||!year||Math.abs(entry.year-year)<=1));
+    spanishAudioCache.set(key,{available,expires:Date.now()+(available?SERIESYONKIS_TTL:60*60*1000)});
     return available;
   }catch{
     spanishAudioCache.set(key,{available:false,expires:Date.now()+60*1000});
@@ -200,18 +208,24 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type"}});
-    if(request.method==="GET"&&url.pathname==="/spanishdb-health"){
+    if(request.method==="GET"&&url.pathname==="/seriesyonkis-health"){
       try{
-        const [tvLatino,tvCastellano,movieLatino,movieCastellano,dark,gladiator]=await Promise.all([
-          loadSpanishDbCatalogue("tv","latino"),
-          loadSpanishDbCatalogue("tv","castellano"),
-          loadSpanishDbCatalogue("movie","latino"),
-          loadSpanishDbCatalogue("movie","castellano"),
-          hasSpanishDub("tv",{id:70523,name:"Dark",original_name:"Dark"}),
-          hasSpanishDub("movie",{id:98,title:"Gladiator",original_title:"Gladiator"})
+        const [tv,movie]=await Promise.all([
+          loadSeriesYonkisCatalogue("tv"),
+          loadSeriesYonkisCatalogue("movie")
         ]);
-        return Response.json({ok:true,counts:{tvLatino:tvLatino.length,tvCastellano:tvCastellano.length,movieLatino:movieLatino.length,movieCastellano:movieCastellano.length},knownMatches:{darkTv:dark,gladiatorMovie:gladiator},contains:{dark:[...tvLatino,...tvCastellano].some(x=>x.normalized==="dark"),gladiator:[...movieLatino,...movieCastellano].some(x=>x.normalized==="gladiator")},samples:{tvLatino:tvLatino.slice(0,12).map(x=>x.title),movieLatino:movieLatino.slice(0,12).map(x=>x.title)}});
-      }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"SpanishDB check failed"},{status:502});}
+        const [darkDetails,gladiatorDetails]=await Promise.all([
+          tmdbDetails("tv",70523,env),
+          tmdbDetails("movie",98,env)
+        ]);
+        const [dark,gladiator]=await Promise.all([
+          hasSpanishDub("tv",{...darkDetails,id:70523}),
+          hasSpanishDub("movie",{...gladiatorDetails,id:98})
+        ]);
+        return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
+          knownMatches:{darkTv:dark,gladiatorMovie:gladiator},
+          samples:{tv:tv.slice(0,12).map(x=>x.normalized),movies:movie.slice(0,12).map(x=>x.normalized)}});
+      }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"SeriesYonkis check failed"},{status:502});}
     }
 
     if(request.method!=="POST") return Response.json({error:"Method not allowed"},{status:405});
