@@ -4,6 +4,7 @@ const spanishAudioCache=new Map();
 const SPANISH_AUDIO_TTL=6*60*60*1000;
 const seriesYonkisCatalogueCache=new Map();
 const seriesYonkisCatalogueLoads=new Map();
+const seriesYonkisEdgeCache=(globalThis as any).caches?.default;
 const SERIESYONKIS_TTL=12*60*60*1000;
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace(/_/g,"-").split("-")[0];}
@@ -16,6 +17,19 @@ async function loadSeriesYonkisCatalogue(media){
   if(cached&&cached.expires>Date.now()) return cached.entries;
   const pending=seriesYonkisCatalogueLoads.get(key);
   if(pending) return pending;
+  const edgeKey=new Request("https://tmdb-filter.internal/__seriesyonkis_catalogue/"+key);
+  if(seriesYonkisEdgeCache){
+    try{
+      const hit=await seriesYonkisEdgeCache.match(edgeKey);
+      if(hit){
+        const entries=await hit.json();
+        if(Array.isArray(entries)&&entries.length){
+          seriesYonkisCatalogueCache.set(key,{entries,expires:Date.now()+SERIESYONKIS_TTL});
+          return entries;
+        }
+      }
+    }catch{/* Edge cache is an optimization; load the public sitemaps below. */}
+  }
   const load=(async()=>{
     const headers={accept:"application/xml,text/xml,text/plain","user-agent":"Mozilla/5.0 Eclipse catalogue metadata checker"};
     const indexResponse=await fetch("https://seriesyonkis.cx/sitemap_index.xml",{
@@ -52,6 +66,10 @@ async function loadSeriesYonkisCatalogue(media){
     const unique=[...new Map(entries.map(entry=>[entry.normalized+":"+(entry.year||""),entry])).values()];
     if(!unique.length) throw new Error("SeriesYonkis "+key+" sitemap catalogue was empty");
     seriesYonkisCatalogueCache.set(key,{entries:unique,expires:Date.now()+SERIESYONKIS_TTL});
+    if(seriesYonkisEdgeCache){
+      const response=new Response(JSON.stringify(unique),{headers:{"content-type":"application/json","cache-control":"public, max-age=43200"}});
+      await seriesYonkisEdgeCache.put(edgeKey,response).catch(()=>{});
+    }
     return unique;
   })();
   seriesYonkisCatalogueLoads.set(key,load);
