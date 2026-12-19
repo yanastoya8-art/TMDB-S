@@ -40,6 +40,21 @@ jobs:
           printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY
       - name: Check filter Worker JavaScript syntax
         run: node --check tmdb-filter-worker.js
+      - name: Ensure durable scan-state KV namespace
+        id: scan-kv
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          KV_ID="$(npx wrangler kv namespace list --json | jq -r '.[] | select(.title == "TMDB_SCAN_STATE") | .id' | head -n1)"
+          if [ -z "$KV_ID" ]; then
+            CREATED="$(npx wrangler kv namespace create TMDB_SCAN_STATE --json)"
+            KV_ID="$(printf '%s' "$CREATED" | jq -r '.id // .result.id // empty')"
+          fi
+          if [ -z "$KV_ID" ]; then echo "Could not create or find TMDB_SCAN_STATE KV namespace"; exit 1; fi
+          cp wrangler.toml wrangler.deploy.toml
+          printf '\n[[kv_namespaces]]\nbinding = "SCAN_STATE"\nid = "%s"\n' "$KV_ID" >> wrangler.deploy.toml
       - name: Deploy catalogue Worker
         uses: cloudflare/wrangler-action@v3
         with:
