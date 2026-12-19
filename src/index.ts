@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v39-year-partitioned-catalogue";
+const CACHE_VERSION = "catalogue-v40-bounded-year-scan";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -159,6 +159,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   let normalizedSort=sortAliases[requestedSort]||requestedSort;
   if(media==="tv") normalizedSort=normalizedSort.replace(/^primary_release_date\./, "first_air_date.");
   else normalizedSort=normalizedSort.replace(/^first_air_date\./, "primary_release_date.");
+  const initialSortMatch=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
+  const initialSortField=initialSortMatch?.[1]||"";
+  const initialSortDirection=initialSortMatch?.[2]==="desc"?-1:1;
   const p=new URLSearchParams({include_adult:"false",include_video:"false",page:String(page),sort_by:normalizedSort});
   const yearFrom=num(q.get("yearFrom")) ?? 1994;
   const currentYear=new Date().getUTCFullYear();
@@ -336,9 +339,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
   )].sort((a,b)=>(b as number)-(a as number));
-  const initialSortMatch=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
-  const initialSortField=initialSortMatch?.[1]||"";
-  const initialSortDirection=initialSortMatch?.[2]==="desc"?-1:1;
   const cursors=seed?.cursors || scanYears.map(year=>({
     country:"",year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
     // Year partitions provide a safe sort upper/lower bound before their first
