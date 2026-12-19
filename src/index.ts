@@ -31,7 +31,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   }
   throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v7-strict-age-runtime-spanishdb";
+const CACHE_VERSION = "catalogue-v8-episode-runtime-spanishdb";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
