@@ -241,18 +241,21 @@ export default {
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
     if(!env.TMDB_API_KEY)return Response.json({error:"TMDB_API_KEY secret is missing."},{status:500});
-    if(url.pathname==="/scan-page") {
-      const page=Math.max(1,Math.min(500,Number(body.page)||1));
-      const params=new URLSearchParams(String(body.params||""));
-      params.set("page",String(page));
-      params.set("api_key",env.TMDB_API_KEY);
-      if(body.country) params.set("with_origin_country",String(body.country).toUpperCase());
-      else params.delete("with_origin_country");
-      params.delete("certification_country");params.delete("certification.gte");
-      const discoverUrl=new URL("https://api.themoviedb.org/3/discover/"+media);
-      discoverUrl.search=params;
-      try {
-        const response=await fetch(discoverUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12_000)});
+    if(url.pathname==="/scan-page"||url.pathname==="/scan-pages") {
+      const requested=Array.isArray(body.pages)?body.pages:[body.page];
+      const pages=requested.map(value=>Math.max(1,Math.min(500,Number(value)||1)));
+      if(!pages.length||pages.length>2)return Response.json({error:"Scan batches must contain 1-2 pages."},{status:400});
+      const pageResults=[];
+      for(const page of pages) {
+        const params=new URLSearchParams(String(body.params||""));
+        params.set("page",String(page));
+        params.set("api_key",env.TMDB_API_KEY);
+        if(body.country) params.set("with_origin_country",String(body.country).toUpperCase());
+        else params.delete("with_origin_country");
+        params.delete("certification_country");params.delete("certification.gte");
+        const discoverUrl=new URL("https://api.themoviedb.org/3/discover/"+media);
+        discoverUrl.search=params;
+        const response=await fetch(discoverUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(20_000)});
         if(!response.ok)return Response.json({error:"TMDB discover HTTP "+response.status},{status:502});
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
@@ -261,26 +264,24 @@ export default {
         const limit=Math.max(1,Math.min(20,Number(body.limit)||20));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
-      // Four concurrent detail lookups reduce cold-page latency while keeping
-      // the 20-title shard below the Workers Free outbound-subrequest ceiling.
-      for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=4){
-        const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+4).map(item=>
-          obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
-          evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)
-        ));
-        results.push(...batch);
-      }
+        // Four concurrent details calls keep two 20-title pages under the
+        // Workers Free subrequest ceiling when combined into one invocation.
+        for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=4){
+          const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+4).map(item=>
+            obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
+            evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)
+          ));
+          results.push(...batch);
+        }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         const sortField=String(params.get("sort_by")||"popularity.desc").split(".")[0];
         const boundaryField=sortField==="primary_release_date"?"release_date":sortField;
         const lastItem=items[items.length-1];
         const sortBoundary=lastItem?(lastItem[boundaryField]??(boundaryField==="title"?lastItem.name:boundaryField==="name"?lastItem.title:null)):null;
-        return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,sortBoundary,
-          results:batchItems.filter(item=>eligibleIds.has(String(item.id)))},
-          {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
-      }catch(error){
-        return Response.json({error:error instanceof Error?error.message:"Scan shard failed"},{status:502});
+        pageResults.push({page,total_pages:data.total_pages,total_results:data.total_results,sortBoundary,
+          results:batchItems.filter(item=>eligibleIds.has(String(item.id)))});
       }
+      return Response.json({pages:pageResults},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
     }
     if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
