@@ -48,7 +48,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   // a logical 30-title page.
   return await scanPart(0,20);
 }
-const CACHE_VERSION = "catalogue-v28-complete-sort-prefix";
+const CACHE_VERSION = "catalogue-v29-sort-boundaries";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -324,19 +324,62 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=120;
-  const SHARD_WAVE_SIZE=3; // MyDubList-style bounded fan-out; each shard is split into two 10-title workers.
+  const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
   const countries=countryInclude.length?["",...countryInclude]:[""];
-  const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
-  // Clone the seed array before appending this page. Mutating seed.eligible in place
-  // makes previousIds include the new shard results and breaks stable page boundaries.
+  const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0,boundary:null}));
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
-  // Rotate across country streams instead of repeatedly selecting the first
-  // three. Otherwise the global + first two country cursors can consume their
-  // entire catalogues before later selected countries are ever scanned.
   let countryWaveOffset=Math.max(0,Number(seed?.countryWaveOffset||0));
-  const requiredSourcePages=Math.ceil(targetCount/20);
-  while((new Set(eligible.map(item=>String(item.id))).size<targetCount || cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY,requiredSourcePages))) && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
+  const sortMatch=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
+  const sortField=sortMatch?.[1]||"";
+  const sortDirection=sortMatch?.[2]==="desc"?-1:1;
+  const normalizeSortValue=(raw:any):string|number|undefined=>{
+    if(raw===null||raw===undefined||raw==="") return undefined;
+    const numeric=Number(raw);
+    return Number.isFinite(numeric)?numeric:String(raw);
+  };
+  const sortValue=(item:any):string|number|undefined=>{
+    if(sortField==="primary_release_date"||sortField==="release_date"||sortField==="first_air_date") {
+      return normalizeSortValue(item[media==="movie"?"release_date":"first_air_date"]);
+    }
+    if(sortField==="title"||sortField==="original_title") return normalizeSortValue(item[sortField]??(media==="movie"?item.title:item.name));
+    if(sortField==="name"||sortField==="original_name") return normalizeSortValue(item[sortField]??(media==="tv"?item.name:item.title));
+    return normalizeSortValue(item[sortField]);
+  };
+  const compareSortValues=(a:string|number|undefined,b:string|number|undefined)=>{
+    if(a===undefined&&b===undefined) return 0;
+    if(a===undefined) return 1;
+    if(b===undefined) return -1;
+    if(typeof a==="number"&&typeof b==="number") return a-b;
+    return String(a).localeCompare(String(b),undefined,{sensitivity:"base"});
+  };
+  const sortItems=(items:any[])=>{
+    if(!sortMatch) return items;
+    items.sort((a:any,b:any)=>{
+      const av=sortValue(a),bv=sortValue(b);
+      if(av===undefined&&bv===undefined) return 0;
+      if(av===undefined) return 1;
+      if(bv===undefined) return -1;
+      return compareSortValues(av,bv)*sortDirection;
+    });
+    return items;
+  };
+  const hasCompleteSortedPrefix=()=>{
+    const unique=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
+    if(unique.length<targetCount) return false;
+    if(!sortMatch) return true;
+    sortItems(unique);
+    const cutoff=sortValue(unique[targetCount-1]);
+    if(cutoff===undefined) return false;
+    return cursors.every(cursor=>{
+      if(cursor.page>Math.min(cursor.totalPages,MAX_TMDB_PAGES_PER_COUNTRY)) return true;
+      const boundary=normalizeSortValue(cursor.boundary);
+      if(boundary===undefined) return false;
+      const comparison=compareSortValues(cutoff,boundary);
+      return sortDirection===-1?comparison>=0:comparison<=0;
+    });
+  };
+  while(!hasCompleteSortedPrefix() && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
@@ -359,6 +402,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       if(!firstData) firstData={results:[],total_pages:Number(shard.total_pages||1),total_results:0};
       entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_COUNTRY,Math.max(1,Number(shard.total_pages||1)));
       entry.cursor.totalResults=Number(shard.total_results||0);
+      entry.cursor.boundary=shard.sortBoundary??null;
       if(Array.isArray(shard.results)) {
         const dateField=media==="movie"?"release_date":"first_air_date";
         const selected=shard.results.filter((item:any)=>{
@@ -376,33 +420,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
-  const sortItems=(items:any[])=>{
-    const match=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
-    if(!match) return items;
-    const field=match[1], direction=match[2]==="desc"?-1:1;
-    const value=(item:any):string|number|undefined=>{
-      if(field==="primary_release_date"||field==="release_date"||field==="first_air_date") {
-        const dateField=media==="movie"?"release_date":"first_air_date";
-        const date=String(item[dateField]||"");
-        return date||undefined;
-      }
-      if(field==="title"||field==="original_title") return String(item[field]??(media==="movie"?item.title:item.name)??"")||undefined;
-      if(field==="name"||field==="original_name") return String(item[field]??(media==="tv"?item.name:item.title)??"")||undefined;
-      const raw=item[field];
-      if(raw===null||raw===undefined||raw==="") return undefined;
-      const numeric=Number(raw);
-      return Number.isFinite(numeric)?numeric:String(raw);
-    };
-    items.sort((a:any,b:any)=>{
-      const av=value(a), bv=value(b);
-      if(av===undefined&&bv===undefined) return 0;
-      if(av===undefined) return 1;
-      if(bv===undefined) return -1;
-      if(typeof av==="number"&&typeof bv==="number") return (av-bv)*direction;
-      return String(av).localeCompare(String(bv),undefined,{sensitivity:"base"})*direction;
-    });
-    return items;
-  };
   const uniqueEligible=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
   // Track IDs already returned on earlier logical pages. Re-sort every
   // not-yet-published candidate after each scan wave, so newly discovered
