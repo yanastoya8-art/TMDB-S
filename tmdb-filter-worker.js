@@ -150,9 +150,9 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       "18":18,"18A":18,"R":18,"R18+":18,"NC-17":18,"A":0,"B":12,"B-15":15,"C":18,"D":18,
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
     const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
-    const ageAllowed=selectedRating===undefined||selectedRating>=Number(minAgeRating||13);
+    const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating||13);
     const runtimeValues=media==="tv"?(details.episode_run_time||[]):[details.runtime];
-    const runtimeAllowed=!runtimeValues.length||runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
+    const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed&&runtimeAllowed;
     return {id:String(item.id),eligible};
