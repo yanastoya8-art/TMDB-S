@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v46-retrying-previous-page-cursor";
+const CACHE_VERSION = "catalogue-v47-normalized-page-seed-keys";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -221,6 +221,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const logicalPage=page;
   const cacheQuery=new URLSearchParams(q);
   cacheQuery.delete("_prefetch");
+  // Normalize an omitted first page to page=1 so page-two cursor recovery
+  // resolves the exact same cache/seed key regardless of client URL shape.
+  cacheQuery.set("page",String(page));
   const cacheKey=CACHE_VERSION+":"+path+"?"+p.toString()+"&local="+cacheQuery.toString();
   const edgeCacheUrl=new URL("/__eclipse_cache",requestUrl.origin);
   edgeCacheUrl.searchParams.set("key",cacheKey);
