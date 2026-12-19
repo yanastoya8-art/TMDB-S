@@ -202,16 +202,29 @@ export default {
     if(request.method==="GET"&&url.pathname==="/debug-title"){
       const media=url.searchParams.get("media")==="movie"?"movie":"tv";
       const id=String(url.searchParams.get("id")||"");
-      if(!/^\d+$/.test(id)) return Response.json({error:"Invalid ID"},{status:400});
+      if(!/^\\d+$/.test(id)) return Response.json({error:"Invalid ID"},{status:400});
       try{
         const details=await tmdbDetails(media,id,env);
         const item={...details,genre_ids:(details.genres||[]).map(g=>g.id)};
         const repelis=await hasRepelisSpanishDub(media,item);
         const evaluation=await evaluate(item,media,env,[],[],["es"],[],"US",13,20,false);
-        return Response.json({id,repelis,evaluation,official:official(details),anime:isAnime(item,details,media),
+        const route=media==="tv"?"ver-serie":"ver-pelicula";
+        const direct=await fetch("https://www1.repelishd.ws/"+route+"/"+id,{
+          headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
+          signal:AbortSignal.timeout(8000),redirect:"follow"
+        });
+        const raw=(await direct.text()).slice(0,100000);
+        const plain=raw.replace(/<script[\\s\\S]*?<\\/script>/gi," ").replace(/<style[\\s\\S]*?<\\/style>/gi," ").replace(/<[^>]*>/g," ").replace(/\\s+/g," ");
+        const languageBlock=(plain.match(/Idiomas\\s*:\\s*([^<]{0,80})/i)||[])[1]||"";
+        let indexSize=null,indexHas=null;
+        if(media==="tv"){
+          try{const index=await loadRepelisTvIndex();indexSize=index.size;indexHas=index.has(id);}catch{}
+        }
+        return Response.json({id,repelis,evaluation,directStatus:direct.status,directUrl:direct.url,
+          contentType:direct.headers.get("content-type"),htmlLength:raw.length,languageBlock,
+          htmlStart:raw.slice(0,500),indexSize,indexHas,official:official(details),anime:isAnime(item,details,media),
           original_language:details.original_language,genres:details.genres,production_companies:details.production_companies,
-          runtime:details.runtime,episode_run_time:details.episode_run_time,
-          release_date:details.release_date,content_ratings:details.content_ratings,release_dates:details.release_dates});
+          runtime:details.runtime,episode_run_time:details.episode_run_time,release_date:details.release_date});
       }catch(error){return Response.json({error:String(error)},{status:502});}
     }
     if(request.method!=="POST") return Response.json({error:"Method not allowed"},{status:405});
