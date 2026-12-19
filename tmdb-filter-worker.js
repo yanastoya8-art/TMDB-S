@@ -186,7 +186,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // Reject candidates using Discover's cheap fields before any detail
     // subrequest. This is the same metadata-first pattern used by MyDubList-S.
     if(!ignoreLanguage&&!nativeAllowedFromItem&&!spanishAllowed) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAllowed) return {id:String(item.id),eligible:false};
+    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAllowed) return {id:String(item.id),eligible:false};
     if((countryExclude||[]).some(code=>itemCountries.includes(String(code).toUpperCase()))) return {id:String(item.id),eligible:false};
     let spanishAudio=false;
     if(needsSpanishAudio) {
@@ -213,13 +213,13 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       return {id:String(item.id),eligible:false};
     }
     if(!nativeAllowedFromItem&&!spanishAudio) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false};
+    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false};
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
-    const countryAllowed=!preferredCountries.length||originInPreferredCountry||spanishAudio;
+    const countryAllowed=!!ignoreLanguage||!preferredCountries.length||originInPreferredCountry||spanishAudio;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
