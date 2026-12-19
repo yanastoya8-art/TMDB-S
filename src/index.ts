@@ -8,6 +8,14 @@ const CORS: Record<string,string> = {
 };
 const cache = new Map<string,{expires:number; body:string; status:number}>();
 const inFlightPrefetch = new Map<string,Promise<Response>>();
+// Keep the cumulative scan cursor alongside each warmed page. Without this,
+// a cache hit on page N starts warming page N+1 from page 1 again, making the
+// amount of filtering grow quadratically as users paginate deeper.
+const scanSeeds = new Map<string,any>();
+function rememberScanSeed(key:string, seed:any) {
+  scanSeeds.set(key,seed);
+  while(scanSeeds.size>100) scanSeeds.delete(scanSeeds.keys().next().value!);
+}
 const edgeCache = (globalThis as any).caches?.default;
 
 // Service-binding shard requests can be queued behind Cloudflare's per-invocation
@@ -261,7 +269,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       if(edgeHit) {
         const edgeBody=await edgeHit.text();
         cache.set(cacheKey,{body:edgeBody,status:edgeHit.status,expires:Date.now()+TTL});
-        prefetchNext();
+        prefetchNext(scanSeeds.get(cacheKey));
         return new Response(edgeBody,{status:edgeHit.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"EDGE-HIT"}});
       }
     } catch { /* edge cache is an optimization; fall back to the Worker cache */ }
@@ -344,6 +352,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
+  rememberScanSeed(cacheKey,{eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned});
   if(edgeCache) {
     const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
       "Content-Type":"application/json","Cache-Control":"public, max-age=300"
