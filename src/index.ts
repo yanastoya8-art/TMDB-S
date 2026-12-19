@@ -315,7 +315,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  const MAX_SCAN_SHARDS_PER_INVOCATION=40;
+  const MAX_SCAN_SHARDS_PER_INVOCATION=45;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_COUNTRY=120;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
