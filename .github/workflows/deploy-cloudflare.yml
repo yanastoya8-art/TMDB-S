@@ -105,7 +105,7 @@ jobs:
             throw new Error("RepelisHD subtitle-only marker was incorrectly accepted as dubbed audio.");
           }
           console.log("PASS RepelisHD LAT/CAS/CAST OR marker parsing");
-          console.log("SKIP live RepelisHD lookup tests: its Cloudflare edge returns HTTP 403 (error 1106) to catalogue Workers; an approved fetch relay is required.");
+          console.log("SKIP live RepelisHD lookup tests: verify the configured self-hosted REPELIS_RELAY_URL separately before enabling Spanish-dub fallback.");
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
