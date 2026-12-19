@@ -78,7 +78,7 @@ async function tmdbDetails(media,id,env){
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
   let lastError;
-  for(let attempt=0;attempt<3;attempt++){
+  for(let attempt=0;attempt<2;attempt++){
     try{
       const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000)});
       const text=await response.text();
@@ -94,7 +94,7 @@ async function tmdbDetails(media,id,env){
       lastError=error instanceof Error?error:new Error(String(error));
       if(lastError.message.startsWith("TMDB details HTTP ")&&!/HTTP (429|5\\d\\d):/.test(lastError.message)) throw lastError;
     }
-    if(attempt<2) await new Promise(resolve=>setTimeout(resolve,400*Math.pow(2,attempt)));
+    if(attempt<1) await new Promise(resolve=>setTimeout(resolve,400*Math.pow(2,attempt)));
   }
   throw lastError||new Error("TMDB details request failed");
 }
@@ -235,7 +235,7 @@ export default {
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
         const offset=Math.max(0,Math.min(20,Number(body.offset)||0));
-        const limit=Math.max(1,Math.min(10,Number(body.limit)||10));
+        const limit=Math.max(1,Math.min(20,Number(body.limit)||20));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
       // Keep each 10-title half below the Workers Free external-subrequest ceiling.
