@@ -47,7 +47,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   const second=await scanPart(10,10);
   return {...first,results:[...(first.results||[]),...(second.results||[])]};
 }
-const CACHE_VERSION = "catalogue-v17-eclipse-year-selection";
+const CACHE_VERSION = "catalogue-v18-persistent-scan-seeds";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
