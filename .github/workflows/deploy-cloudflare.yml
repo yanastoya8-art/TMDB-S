@@ -75,6 +75,16 @@ jobs:
           if (second.body.results.some(x => firstIds.has(String(x.id)))) throw new Error("Pagination returned duplicate titles.");
           if (!["HIT","EDGE-HIT","PREFETCH-HIT"].includes(second.cache)) throw new Error("Next page was not preloaded into cache; X-Cache=" + second.cache);
           console.log("PASS page 2:", second.ms + "ms", "cache=" + second.cache, "no duplicates");
+          const seenPages = new Set([...first.body.results, ...second.body.results].map(x => String(x.id)));
+          for (const page of [3, 4]) {
+            await new Promise(resolve => setTimeout(resolve, 30000));
+            const next = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page", String(page)]]));
+            if (next.body.results?.length !== 30) throw new Error("Page " + page + " did not return 30 eligible titles.");
+            if (next.body.results.some(x => seenPages.has(String(x.id)))) throw new Error("Page " + page + " returned duplicate titles.");
+            for (const item of next.body.results) seenPages.add(String(item.id));
+            if (!["HIT","EDGE-HIT","PREFETCH-HIT"].includes(next.cache)) throw new Error("Page " + page + " was not preloaded; X-Cache=" + next.cache);
+            console.log("PASS page " + page + ":", next.ms + "ms", "cache=" + next.cache, "no duplicates");
+          }
           const animationParams = new URLSearchParams([...common, ["genreInclude","animation"], ["page","1"]]);
           const animation = await get("/api/eclipse/tv", animationParams);
           if (!Array.isArray(animation.body.results)) throw new Error("Animation filter did not return a result array.");
