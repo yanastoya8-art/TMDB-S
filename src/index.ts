@@ -20,35 +20,27 @@ const edgeCache = (globalThis as any).caches?.default;
 
 // Service-binding shard requests can be queued behind Cloudflare's per-invocation
 // outgoing-connection limit. Retry transient upstream and service-binding failures.
-async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
-  const scanPart=async(offset:number,limit:number):Promise<any>=>{
-    let lastError:Error|undefined;
-    for(let attempt=0;attempt<3;attempt++) {
-      try {
-        const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
-          method:"POST",headers:{"content-type":"application/json"},
-          body:JSON.stringify({...payload,offset,limit}),signal:AbortSignal.timeout(20_000)
-        }));
-        if(response.ok) return await response.json();
-        const detail=(await response.text()).slice(0,240);
-        lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
-        if(response.status!==429 && response.status!==500 && response.status!==502 && response.status!==503 && response.status!==504) throw lastError;
-      } catch(error) {
-        lastError=error instanceof Error?error:new Error(String(error));
-      }
-      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,350*Math.pow(2,attempt)));
+async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]):Promise<any> {
+  let lastError:Error|undefined;
+  for(let attempt=0;attempt<3;attempt++) {
+    try {
+      const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-pages",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({...payload,pages}),signal:AbortSignal.timeout(45_000)
+      }));
+      if(response.ok) return await response.json();
+      const detail=(await response.text()).slice(0,240);
+      lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
+      if(response.status!==429 && response.status!==500 && response.status!==502 && response.status!==503 && response.status!==504) throw lastError;
+    } catch(error) {
+      lastError=error instanceof Error?error:new Error(String(error));
+      if(/Too many subrequests|subrequest limit/i.test(lastError.message)) throw lastError;
     }
-    throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
-  };
-  // Process a full 20-title TMDB page in one filter-worker invocation.
-  // The filter worker evaluates candidates in pairs, keeping its own outbound
-  // request count bounded while halving service-binding subrequests in the
-  // catalogue worker. This matters for sparse filters (for example animation),
-  // which otherwise exhaust the main Worker subrequest budget before filling
-  // a logical 30-title page.
-  return await scanPart(0,20);
+    if(attempt<2) await new Promise(resolve=>setTimeout(resolve,350*Math.pow(2,attempt)));
+  }
+  throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v31-tv-runtime-no-season-fanout";
+const CACHE_VERSION = "catalogue-v32-two-page-filter-batches";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -384,38 +376,39 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
     // country streams, scan one page per country to preserve balanced coverage.
-    const jobs=active.length===1
-      ?Array.from({length:Math.min(SHARD_WAVE_SIZE,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_COUNTRY)-active[0].page+1)},(_,i)=>({cursor:active[0],page:active[0].page+i}))
-      :Array.from({length:Math.min(SHARD_WAVE_SIZE,active.length)},(_,i)=>{
-        const cursor=active[(countryWaveOffset+i)%active.length];
-        return {cursor,page:cursor.page};
-      });
+    const jobs=Array.from({length:Math.min(SHARD_WAVE_SIZE,active.length)},(_,i)=>{
+      const cursor=active[(countryWaveOffset+i)%active.length];
+      const first=cursor.page;
+      const last=Math.min(first+1,cursor.totalPages,MAX_TMDB_PAGES_PER_COUNTRY);
+      return {cursor,pages:Array.from({length:Math.max(1,last-first+1)},(_,offset)=>first+offset)};
+    });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
-      const data=await scanShard(env!,{media,page:job.page,country:job.cursor.country,params:p.toString(),
-        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming,
-        offset:0,limit:20});
-      return {cursor:job.cursor,page:job.page,data};
+      const data=await scanShard(env!,{media,country:job.cursor.country,params:p.toString(),
+        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming},job.pages);
+      return {cursor:job.cursor,pages:job.pages,data};
     }));
     for(const entry of wave) {
-      const shard=entry.data;
-      if(!firstData) firstData={results:[],total_pages:Number(shard.total_pages||1),total_results:0};
-      entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_COUNTRY,Math.max(1,Number(shard.total_pages||1)));
-      entry.cursor.totalResults=Number(shard.total_results||0);
-      entry.cursor.boundary=shard.sortBoundary??null;
-      if(Array.isArray(shard.results)) {
-        const dateField=media==="movie"?"release_date":"first_air_date";
-        const selected=shard.results.filter((item:any)=>{
-          const year=Number(String(item?.[dateField]||"").slice(0,4));
-          if(!Number.isInteger(year)||year<=0) return false;
-          if(includeYears.length && !includeYears.includes(year)) return false;
-          if(excludeYears.has(year)) return false;
-          return true;
-        });
-        eligible.push(...selected);
+      const pageResults=Array.isArray(entry.data.pages)?entry.data.pages:[];
+      for(const pageResult of pageResults) {
+        if(!firstData) firstData={results:[],total_pages:Number(pageResult.total_pages||1),total_results:0};
+        entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_COUNTRY,Math.max(1,Number(pageResult.total_pages||1)));
+        entry.cursor.totalResults=Number(pageResult.total_results||0);
+        if(pageResult.sortBoundary!==null&&pageResult.sortBoundary!==undefined) entry.cursor.boundary=pageResult.sortBoundary;
+        if(Array.isArray(pageResult.results)) {
+          const dateField=media==="movie"?"release_date":"first_air_date";
+          const selected=pageResult.results.filter((item:any)=>{
+            const year=Number(String(item?.[dateField]||"").slice(0,4));
+            if(!Number.isInteger(year)||year<=0) return false;
+            if(includeYears.length && !includeYears.includes(year)) return false;
+            if(excludeYears.has(year)) return false;
+            return true;
+          });
+          eligible.push(...selected);
+        }
+        shardsScanned++;
       }
-      entry.cursor.page=Math.max(entry.cursor.page,entry.page+1);
-      shardsScanned++;
+      entry.cursor.page=Math.max(entry.cursor.page,entry.pages[entry.pages.length-1]+1,entry.cursor.totalPages+1>entry.pages[entry.pages.length-1]?entry.pages[entry.pages.length-1]+1:entry.cursor.totalPages+1);
     }
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
