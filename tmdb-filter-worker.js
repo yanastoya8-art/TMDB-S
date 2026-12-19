@@ -12,30 +12,32 @@ async function loadSpanishDbCatalogue(media,dialect){
   const region=dialect==="latino"?"latin-america":"spain";
   const type=media==="tv"?"tv-shows":"movies";
   const entries=[];
-  // SpanishDB exposes its catalogues as public, server-rendered pages; no
-  // account, API key, browser relay, or paid metadata API is needed.
+  // SpanishDB renders a public HTML table; the title and Dubbed audio label
+  // are in table cells, and some catalogue variants do not expose row links.
   for(let page=1;page<=8;page++){
     const url=new URL("https://www.spanishdb.com/browse/"+region+"/"+type);
     if(page>1) url.searchParams.set("page",String(page));
-    const beforePage=new Set(entries.map(x=>x.path)).size;
+    const beforePage=new Set(entries.map(x=>x.title)).size;
     const response=await fetch(url,{headers:{accept:"text/html","user-agent":"Mozilla/5.0 Eclipse metadata checker"},signal:AbortSignal.timeout(6000),cf:{cacheEverything:true,cacheTtl:21600}});
     if(!response.ok) throw new Error("SpanishDB HTTP "+response.status);
     const html=await response.text();
-    const rowPattern=/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+    const rowPattern=/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi;
     let match;
     while((match=rowPattern.exec(html))){
       const row=match[1];
-      const link=row.match(/href=["'](\/browse\/(?:latin-america|spain)\/(?:tv-shows|movies)\/[^"'?#]+)["']/i);
-      if(!link) continue;
-      const label=row.replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/\s+/g," ").trim();
-      if(!/dubbed audio/i.test(label)) continue;
-      const slug=decodeURIComponent(link[1].split("/").pop());
-      entries.push({slug,path:link[1],dialect});
+      if(!/dubbed audio/i.test(row)) continue;
+      const cells=[...row.matchAll(/<td\\b[^>]*>([\\s\\S]*?)<\\/td>/gi)].map(x=>x[1]);
+      const titleCell=cells.find(cell=>/dubbed audio/i.test(cell));
+      if(!titleCell) continue;
+      const title=titleCell.replace(/<p\\b[^>]*>[\\s\\S]*?<\\/p>/gi," ")
+        .replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&")
+        .replace(/&#39;|&apos;/gi,"'").replace(/&quot;/gi,'"')
+        .replace(/\\s+/g," ").trim();
+      if(title) entries.push({title,normalized:normalizeTitle(title),dialect});
     }
-    // Stop when the site no longer returns catalogue rows.
-    if(new Set(entries.map(x=>x.path)).size===beforePage) break;
+    if(new Set(entries.map(x=>x.title)).size===beforePage) break;
   }
-  const unique=[...new Map(entries.map(x=>[x.path,x])).values()];
+  const unique=[...new Map(entries.map(x=>[x.normalized,x])).values()];
   spanishCatalogueCache.set(key,{entries:unique,expires:Date.now()+SPANISH_AUDIO_TTL});
   return unique;
 }
@@ -44,13 +46,14 @@ async function hasSpanishDub(media,item){
   const cached=spanishAudioCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
   try{
-    const names=[item.title,item.name,item.original_title,item.original_name].filter(Boolean).map(normalizeTitle);
+    const translations=Array.isArray(item.translations?.translations)?item.translations.translations:[];
+    const names=[item.title,item.name,item.original_title,item.original_name,...translations.map(t=>t.data?.title||t.data?.name)].filter(Boolean).map(normalizeTitle);
     const slugs=new Set(names.map(titleSlug));
     const [latino,castellano]=await Promise.all([
       loadSpanishDbCatalogue(media,"latino"),
       loadSpanishDbCatalogue(media,"castellano")
     ]);
-    const available=[...latino,...castellano].some(entry=>slugs.has(normalizeTitle(entry.slug.replace(/-/g," "))));
+    const available=[...latino,...castellano].some(entry=>names.includes(entry.normalized)||slugs.has(entry.normalized));
     spanishAudioCache.set(key,{available,expires:Date.now()+(available?SPANISH_AUDIO_TTL:60*60*1000)});
     return available;
   }catch{
@@ -63,7 +66,7 @@ async function tmdbDetails(media,id,env){
   const cacheKey=media+":"+String(id);
   const cached=detailsCache.get(cacheKey);
   if(cached&&cached.expires>Date.now()) return cached.value;
-  const append=media==="tv"?"content_ratings,keywords":"release_dates,keywords";
+  const append=media==="tv"?"content_ratings,keywords,translations":"release_dates,keywords,translations";
   const url=new URL("https://api.themoviedb.org/3/"+media+"/"+encodeURIComponent(String(id)));
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
