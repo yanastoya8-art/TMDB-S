@@ -141,9 +141,17 @@ jobs:
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
             genreInclude: "fantasy,sci-fi", page: "1"
           });
-          const fantasy = await get("/api/eclipse/tv", fantasyParams);
+          const fantasy = await getComplete("/api/eclipse/tv", fantasyParams, "Popularity-sorted Fantasy/Sci-Fi TV page 1");
           if (!fantasy.body.results.length || fantasy.body.results.some(x => !(x.genre_ids || []).includes(10765))) throw new Error("Fantasy/Sci-Fi genre filter returned a title outside the selected TV genre.");
-          console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", fantasy.body.results.length + " matching titles");
+          console.log("PASS global popularity stream and Fantasy/Sci-Fi:", fantasy.ms + "ms", fantasy.body.results.length + " matching titles");
+          const fantasyPage2Params = new URLSearchParams(fantasyParams);
+          fantasyPage2Params.set("page", "2");
+          const fantasyPage2 = await getComplete("/api/eclipse/tv", fantasyPage2Params, "Popularity-sorted Fantasy/Sci-Fi TV page 2");
+          const fantasyIds = new Set(fantasy.body.results.map(x => String(x.id)));
+          if (!fantasyPage2.body.results.length || fantasyPage2.body.results.some(x => fantasyIds.has(String(x.id)))) {
+            throw new Error("Global popularity stream repeated titles or returned an empty second page.");
+          }
+          console.log("PASS global popularity pagination page 2:", fantasyPage2.ms + "ms");
           const seriesYonkisResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/seriesyonkis-health", { signal: AbortSignal.timeout(60000) });
           const seriesYonkis = await seriesYonkisResponse.json();
           if (!seriesYonkisResponse.ok || !seriesYonkis.ok ||
