@@ -22,7 +22,11 @@ async function durableScanSeed(env:Env|undefined,key:string,seed?:any):Promise<a
   try {
     const namespace=env?.SCAN_STATE_DO;
     if(!namespace) return undefined;
-    const stub=namespace.get(namespace.idFromName(key));
+    // Durable Object names are limited to 256 bytes; the canonical query key
+    // can be longer, so address each scan by a stable SHA-256 digest.
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key));
+    const objectName=[...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,"0")).join("");
+    const stub=namespace.get(namespace.idFromName(objectName));
     const response=await stub.fetch("https://scan-state.internal/seed",seed===undefined?{method:"GET"}:{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({seed})});
     if(!response.ok) return undefined;
     if(seed!==undefined) return true;
@@ -70,7 +74,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v55-cursor-progress-reset";
+const CACHE_VERSION = "catalogue-v56-durable-cursor-hash";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
