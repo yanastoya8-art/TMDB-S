@@ -179,11 +179,14 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
     const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
     const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating||13);
+    const isOfficial=official(details), anime=isAnime(item,details,media);
+    const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
+    if(!otherwiseEligible) return {id:String(item.id),eligible:false};
+    // Runtime fallback is the most expensive metadata check. Fetch a main-season
+    // episode only after every other eligibility rule has passed.
     const runtimeValues=media==="tv"?await tvEpisodeRuntimeValues(item.id,details,env):[details.runtime];
     const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
-    const isOfficial=official(details), anime=isAnime(item,details,media);
-    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed&&runtimeAllowed;
-    return {id:String(item.id),eligible};
+    return {id:String(item.id),eligible:runtimeAllowed};
   }catch{return {id:String(item.id),eligible:false};}
 }
 function obviouslyAnime(item,media){
