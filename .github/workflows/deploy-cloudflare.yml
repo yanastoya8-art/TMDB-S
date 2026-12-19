@@ -82,6 +82,20 @@ jobs:
             if (!response.ok || body.error) throw new Error(path + " failed: " + JSON.stringify(body).slice(0,1000));
             return { body, cache: response.headers.get("x-cache") || "MISS", ms: Date.now()-started };
           }
+          async function getComplete(path, params, label) {
+            const started = Date.now();
+            let latest;
+            for (let attempt = 0; attempt < 50; attempt++) {
+              latest = await get(path, params);
+              if (!latest.body.partial) {
+                return { ...latest, ms: Date.now()-started, scanAttempts: attempt+1 };
+              }
+              console.log("RESUME", label, "logical page", params.get("page") || "1", "batch", attempt+1,
+                "partial results=" + (latest.body.results || []).length, "shards=" + latest.body.tmdbPagesScanned);
+              await new Promise(resolve => setTimeout(resolve, 250));
+            }
+            throw new Error(label + " remained partial after 50 resumable scan batches.");
+          }
           const common = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2026",
             minRating: "6", minRuntime: "20", minAgeRating: "13", maxAgeRating: "99", languageInclude: "en,es",
@@ -150,7 +164,7 @@ jobs:
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
             genreInclude: "fantasy,sci-fi", page: "1"
           });
-          const movies = await get("/api/eclipse/movies", movieParams);
+          const movies = await getComplete("/api/eclipse/movies", movieParams, "Movies page 1");
           if (!movies.body.results?.length || movies.body.results.length > 30) throw new Error("Movie genre filter returned no eligible titles or exceeded its page size.");
           if (movies.body.results.some(x => Number(String(x.release_date || "").slice(0,4)) < 1994 || Number(x.vote_average || 0) < 6)) {
             throw new Error("Movie results violated year or rating preferences.");
@@ -172,7 +186,7 @@ jobs:
 
           const ratingParams = new URLSearchParams(common);
           ratingParams.set("sort_by", "vote_average.desc");
-          const ratingSorted = await get("/api/eclipse/tv", ratingParams);
+          const ratingSorted = await getComplete("/api/eclipse/tv", ratingParams, "Rating-sorted TV page 1");
           const ratingValues = ratingSorted.body.results.map(x => Number(x.vote_average || 0));
           if (!ratingValues.length || ratingValues.some((value, index) => index > 0 && value > ratingValues[index - 1])) {
             throw new Error("Rating-descending sort is not monotonic after country merging: " + JSON.stringify(ratingValues));
@@ -181,7 +195,7 @@ jobs:
 
           const ratingPage2Params = new URLSearchParams(ratingParams);
           ratingPage2Params.set("page", "2");
-          const ratingSortedPage2 = await get("/api/eclipse/tv", ratingPage2Params);
+          const ratingSortedPage2 = await getComplete("/api/eclipse/tv", ratingPage2Params, "Rating-sorted TV page 2");
           const ratingPage2Values = ratingSortedPage2.body.results.map(x => Number(x.vote_average || 0));
           if (!ratingSortedPage2.body.results.length ||
               ratingSortedPage2.body.results.length > 30 ||
@@ -197,7 +211,7 @@ jobs:
 
           const ratingPage3Params = new URLSearchParams(ratingParams);
           ratingPage3Params.set("page", "3");
-          const ratingSortedPage3 = await get("/api/eclipse/tv", ratingPage3Params);
+          const ratingSortedPage3 = await getComplete("/api/eclipse/tv", ratingPage3Params, "Rating-sorted TV page 3");
           const ratingPage3Values = ratingSortedPage3.body.results.map(x => Number(x.vote_average || 0));
           if (!ratingPage3Values.length || ratingPage3Values.length > 30 ||
               ratingPage3Values.some((value, index) => index > 0 && value > ratingPage3Values[index - 1]) ||
@@ -212,7 +226,7 @@ jobs:
           const oldestTvParams = new URLSearchParams(common);
           oldestTvParams.set("sort_by", "first_air_date.asc");
           oldestTvParams.set("yearTo", "1994");
-          const oldestTv = await get("/api/eclipse/tv", oldestTvParams);
+          const oldestTv = await getComplete("/api/eclipse/tv", oldestTvParams, "1994 TV boundary");
           if (!oldestTv.body.results?.length || oldestTv.body.results.some(x => String(x.first_air_date || "").slice(0,4) !== "1994")) {
             throw new Error("1994 TV boundary returned an empty page or a title outside 1994.");
           }
@@ -220,7 +234,7 @@ jobs:
 
           const rangeOldestTvParams = new URLSearchParams(common);
           rangeOldestTvParams.set("sort_by", "first_air_date.asc");
-          const rangeOldestTv = await get("/api/eclipse/tv", rangeOldestTvParams);
+          const rangeOldestTv = await getComplete("/api/eclipse/tv", rangeOldestTvParams, "Full-range oldest TV page");
           if (!rangeOldestTv.body.results?.length ||
               String(rangeOldestTv.body.results[0].first_air_date || "").slice(0,4) !== "1994" ||
               !rangeOldestTv.body.yearsScanned?.includes(1994)) {
@@ -230,7 +244,7 @@ jobs:
 
           const rangeOldestMovieParams = new URLSearchParams(common);
           rangeOldestMovieParams.set("sort_by", "primary_release_date.asc");
-          const rangeOldestMovies = await get("/api/eclipse/movies", rangeOldestMovieParams);
+          const rangeOldestMovies = await getComplete("/api/eclipse/movies", rangeOldestMovieParams, "Full-range oldest movie page");
           if (!rangeOldestMovies.body.results?.length ||
               String(rangeOldestMovies.body.results[0].release_date || "").slice(0,4) !== "1994" ||
               !rangeOldestMovies.body.yearsScanned?.includes(1994)) {
@@ -241,7 +255,7 @@ jobs:
           const oldestMovieParams = new URLSearchParams(movieParams);
           oldestMovieParams.set("sort_by", "primary_release_date.asc");
           oldestMovieParams.set("yearTo", "1994");
-          const oldestMovies = await get("/api/eclipse/movies", oldestMovieParams);
+          const oldestMovies = await getComplete("/api/eclipse/movies", oldestMovieParams, "1994 movie boundary");
           if (!oldestMovies.body.results?.length || oldestMovies.body.results.some(x => String(x.release_date || "").slice(0,4) !== "1994")) {
             throw new Error("1994 movie boundary returned an empty page or a title outside 1994.");
           }
@@ -252,7 +266,7 @@ jobs:
             await new Promise(resolve => setTimeout(resolve, 5000));
             const pageParams = new URLSearchParams(movieParams);
             pageParams.set("page", String(page));
-            const next = await get("/api/eclipse/movies", pageParams);
+            const next = await getComplete("/api/eclipse/movies", pageParams, "Movie page " + page);
             if (!next.body.results?.length || next.body.results.length > 30) throw new Error("Movie page " + page + " returned no eligible titles or exceeded its page size.");
             const overlap = next.body.results.filter(x => movieSeen.has(String(x.id))).map(x => x.id);
             if (overlap.length) throw new Error("Movie page " + page + " returned duplicate IDs: " + overlap.join(","));
