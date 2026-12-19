@@ -23,11 +23,11 @@ const edgeCache = (globalThis as any).caches?.default;
 async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   const scanPart=async(offset:number,limit:number):Promise<any>=>{
     let lastError:Error|undefined;
-    for(let attempt=0;attempt<4;attempt++) {
+    for(let attempt=0;attempt<3;attempt++) {
       try {
         const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
           method:"POST",headers:{"content-type":"application/json"},
-          body:JSON.stringify({...payload,offset,limit}),signal:AbortSignal.timeout(20_000)
+          body:JSON.stringify({...payload,offset,limit}),signal:AbortSignal.timeout(12_000)
         }));
         if(response.ok) return await response.json();
         const detail=(await response.text()).slice(0,240);
@@ -36,9 +36,9 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
       } catch(error) {
         lastError=error instanceof Error?error:new Error(String(error));
       }
-      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));
+      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,350*Math.pow(2,attempt)));
     }
-    throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
+    throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
   };
   // Split each 20-title TMDB page across two filter-worker invocations.
   // Each invocation can then stay below Cloudflare's per-invocation subrequest cap,
