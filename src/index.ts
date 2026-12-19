@@ -260,7 +260,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }));
   };
   if(cached && cached.expires>Date.now()) {
-    prefetchNext();
+    prefetchNext(scanSeeds.get(cacheKey));
     return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
   }
   if(edgeCache) {
