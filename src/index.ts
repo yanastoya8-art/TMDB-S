@@ -376,17 +376,30 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   }
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const sortItems=(items:any[])=>{
-    if(normalizedSort===dateSortField+".desc" || normalizedSort===dateSortField+".asc") {
-      const direction=normalizedSort.endsWith(".desc")?-1:1;
-      items.sort((a:any,b:any)=>{
-        const ad=String(a[media==="movie"?"release_date":"first_air_date"]||"");
-        const bd=String(b[media==="movie"?"release_date":"first_air_date"]||"");
-        return ad===bd?0:(ad<bd?-1:1)*direction;
-      });
-    } else if(normalizedSort==="popularity.desc" || normalizedSort==="popularity.asc") {
-      const direction=normalizedSort.endsWith(".desc")?-1:1;
-      items.sort((a:any,b:any)=>(Number(a.popularity||0)-Number(b.popularity||0))*direction);
-    }
+    const match=normalizedSort.match(/^([a-z_]+)\\.(asc|desc)$/);
+    if(!match) return items;
+    const field=match[1], direction=match[2]==="desc"?-1:1;
+    const value=(item:any):string|number|undefined=>{
+      if(field==="primary_release_date"||field==="release_date"||field==="first_air_date") {
+        const dateField=media==="movie"?"release_date":"first_air_date";
+        const date=String(item[dateField]||"");
+        return date||undefined;
+      }
+      if(field==="title"||field==="original_title") return String(item[field]??(media==="movie"?item.title:item.name)??"")||undefined;
+      if(field==="name"||field==="original_name") return String(item[field]??(media==="tv"?item.name:item.title)??"")||undefined;
+      const raw=item[field];
+      if(raw===null||raw===undefined||raw==="") return undefined;
+      const numeric=Number(raw);
+      return Number.isFinite(numeric)?numeric:String(raw);
+    };
+    items.sort((a:any,b:any)=>{
+      const av=value(a), bv=value(b);
+      if(av===undefined&&bv===undefined) return 0;
+      if(av===undefined) return 1;
+      if(bv===undefined) return -1;
+      if(typeof av==="number"&&typeof bv==="number") return (av-bv)*direction;
+      return String(av).localeCompare(String(bv),undefined,{sensitivity:"base"})*direction;
+    });
     return items;
   };
   const uniqueEligible=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
