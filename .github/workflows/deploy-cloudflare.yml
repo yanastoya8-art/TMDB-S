@@ -3,6 +3,8 @@ name: Deploy TMDB Worker
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "public/seriesyonkis/catalogue-*.json"
   workflow_dispatch:
 
 concurrency:
