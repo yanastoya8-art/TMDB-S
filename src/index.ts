@@ -291,7 +291,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }
   }
   const prefetchNext=(scanSeed?:any)=>{
-    if(!ctx || page>=500 || q.get("_prefetch")==="1") return;
+    if(!ctx || page>=500 || q.get("_prefetch")==="1" || initialSortField!==dateSortField) return;
     const nextUrl=new URL(requestUrl.toString());
     nextUrl.searchParams.set("page",String(page+1));
     nextUrl.searchParams.set("_prefetch","1");
@@ -328,7 +328,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  const MAX_SCAN_SHARDS_PER_INVOCATION=20;
+  const MAX_SCAN_SHARDS_PER_INVOCATION=initialSortField===dateSortField?20:35;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
