@@ -239,16 +239,23 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
       ratings.map(x=>({country:x.iso_3166_1,rating:(x.release_dates||[]).map(r=>r.certification).find(Boolean)}));
     const selected=[...countryOrder.map(c=>ratingEntries.find(x=>x.country===c)).filter(Boolean),...ratingEntries];
-    const ageMap={ "TV-Y":0,"TV-Y7":7,"TV-G":0,"TV-PG":10,"TV-14":14,"TV-MA":17,
-      "G":0,"U":0,"PG":8,"PG-13":13,"12":12,"12A":12,"13":13,"13+":13,"14":14,"14A":14,"15":15,"15+":15,"16":16,"16+":16,"17":17,"M":15,"MA15+":15,
-      "18":18,"18A":18,"R":17,"R18+":18,"NC-17":18,"A":0,"B":12,"B-15":15,"C":18,"D":18,
-      "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
-    // A lower rating from the preferred region must not hide a stricter
-    // known certification elsewhere. The configured age is a minimum, not a
-    // ceiling: choose the strictest recognized TMDB rating across regions.
+    const ageMap={
+      "TV-Y":0,"TV-Y7":7,"TV-Y7-FV":7,"TV-G":0,"TV-PG":10,"TV-14":14,"TV-MA":17,
+      "G":0,"U":0,"TP":0,"ATP":0,"ALL":0,"ALL AGES":0,"EVERYONE":0,
+      "PG":8,"PG-13":13,"12":12,"12A":12,"13":13,"13+":13,"14":14,"14A":14,
+      "15":15,"15+":15,"16":16,"16+":16,"17":17,"M":15,"MA15+":15,
+      "18":18,"18A":18,"R":17,"R18+":18,"NC-17":18,"A":18,"B":12,"B-15":15,"C":18,"D":18,
+      "ATP":0,"+13":13,"+16":16,"+18":18,"7":7,
+      "UA 7+":7,"U/A 7+":7,"UA 13+":13,"U/A 13+":13,"UA 16+":16,"U/A 16+":16
+    };
+    // Use the certification for the configured country first, then the
+    // title's origin countries, and only then other available regions.
+    // Taking the maximum across every country incorrectly lets a stricter
+    // foreign rating override a below-threshold rating in the applicable
+    // region (for example, US TV-PG plus a foreign 16 rating).
     const knownRatings=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()])
       .filter(x=>x!==undefined);
-    const selectedRating=knownRatings.length?Math.max(...knownRatings):undefined;
+    const selectedRating=knownRatings.length?knownRatings[0]:undefined;
     const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating??13)&&selectedRating<=Number(maxAgeRating??99)&&!(hideAllAges&&selectedRating===0);
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
