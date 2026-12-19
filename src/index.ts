@@ -258,7 +258,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=48;
   const SHARD_WAVE_SIZE=4;
-  const countries=countryInclude.length?[...countryInclude,""]:[""];
+  const countries=countryInclude.length?["",...countryInclude]:[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   const eligible:any[]=seed?.eligible || [];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
