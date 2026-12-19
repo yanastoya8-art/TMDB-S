@@ -8,6 +8,7 @@ const seriesYonkisCatalogueLoads=new Map();
 const seasonRuntimeCache=new Map();
 const seriesYonkisEdgeCache=globalThis.caches?.default;
 const SERIESYONKIS_TTL=12*60*60*1000;
+function sortDirectionForBoundary(sortBy){return String(sortBy||"").toLowerCase().endsWith(".desc")?"desc":"asc";}
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace(/_/g,"-").split("-")[0];}
 async function loadSeriesYonkisCatalogue(media,env){
@@ -345,8 +346,20 @@ export default {
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         const sortField=String(params.get("sort_by")||"popularity.desc").split(".")[0];
         const boundaryField=sortField==="primary_release_date"?"release_date":sortField;
-        const lastItem=items[items.length-1];
-        const sortBoundary=lastItem?(lastItem[boundaryField]??(boundaryField==="title"?lastItem.name:boundaryField==="name"?lastItem.title:null)):null;
+        // Be conservative at page boundaries. TMDB can return equal-sort
+        // values in a different tie order across discover pages/country shards;
+        // using only the final item can incorrectly declare a shard exhausted
+        // while a later page still contains values that belong before our cutoff.
+        const boundaryValues=items.map(item=>item[boundaryField]??(boundaryField==="title"?item.name:boundaryField==="name"?item.title:null))
+          .filter(value=>value!==null&&value!==undefined&&value!=="");
+        const sortBoundary=boundaryValues.length
+          ?boundaryValues.reduce((best,value)=>{
+            const comparison=typeof best==="number"&&typeof value==="number"?value-best:String(value).localeCompare(String(best),undefined,{sensitivity:"base"});
+            return sortDirectionForBoundary(params.get("sort_by"))==="desc"
+              ?(comparison>0?value:best)
+              :(comparison<0?value:best);
+          })
+          :null;
         pageResults.push({page,total_pages:data.total_pages,total_results:data.total_results,sortBoundary,
           results:batchItems.filter(item=>eligibleIds.has(String(item.id)))});
       }
