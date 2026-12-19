@@ -113,6 +113,13 @@ jobs:
           await new Promise(resolve => setTimeout(resolve, 5000));
           const second = await getComplete("/api/eclipse/tv", new URLSearchParams([...common, ["page","2"]]), "TV page 2");
           if (!second.body.results?.length || second.body.results.length > 30) throw new Error("Page 2 returned no eligible titles or exceeded its page size.");
+          if (!Number.isFinite(second.body.seriesYonkisChecks) ||
+              second.body.seriesYonkisChecks < Number(first.body.seriesYonkisChecks || 0) ||
+              !Number.isFinite(second.body.seriesYonkisMatches)) {
+            throw new Error("SeriesYonkis qualification counters were lost while resuming TMDB page 2.");
+          }
+          console.log("PASS SeriesYonkis fallback cursor page 2:", "checks=" + second.body.seriesYonkisChecks,
+            "matches=" + second.body.seriesYonkisMatches);
           const firstIds = new Set(first.body.results.map(x => String(x.id)));
           if (second.body.results.some(x => firstIds.has(String(x.id)))) throw new Error("Pagination returned duplicate titles.");
           console.log("PASS page 2:", second.ms + "ms", "cache=" + second.cache, "scanned=" + second.body.tmdbPagesScanned, "ids=" + second.body.results.map(x=>x.id).join(","));
@@ -121,6 +128,10 @@ jobs:
             await new Promise(resolve => setTimeout(resolve, 5000));
             const next = await getComplete("/api/eclipse/tv", new URLSearchParams([...common, ["page", String(page)]]), "TV page " + page);
             if (!next.body.results?.length || next.body.results.length > 30) throw new Error("Page " + page + " returned no eligible titles or exceeded its page size.");
+            if (!Number.isFinite(next.body.seriesYonkisChecks) ||
+                next.body.seriesYonkisChecks < Number(second.body.seriesYonkisChecks || 0)) {
+              throw new Error("SeriesYonkis qualification counters regressed while scanning page " + page + ".");
+            }
             const overlap = next.body.results.filter(x => seenPages.has(String(x.id))).map(x => ({id:x.id,title:x.name||x.title}));
             console.log("DEBUG page " + page + ":", "cache=" + next.cache, "scanned=" + next.body.tmdbPagesScanned, "ids=" + next.body.results.map(x=>x.id).join(","), "overlap=" + JSON.stringify(overlap));
             if (overlap.length) throw new Error("Page " + page + " returned duplicate titles.");
