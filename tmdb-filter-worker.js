@@ -98,6 +98,27 @@ async function tmdbDetails(media,id,env){
   }
   throw lastError||new Error("TMDB details request failed");
 }
+const seasonRuntimeCache=new Map();
+async function tvEpisodeRuntimeValues(id,details,env){
+  const direct=Array.isArray(details.episode_run_time)?details.episode_run_time.map(Number).filter(x=>Number.isFinite(x)&&x>0):[];
+  if(direct.length) return direct;
+  const cached=seasonRuntimeCache.get(String(id));
+  if(cached&&cached.expires>Date.now()) return cached.values;
+  const season=(details.seasons||[]).find(s=>Number(s.season_number)>0&&Number(s.episode_count)>0);
+  if(!season){seasonRuntimeCache.set(String(id),{values:[],expires:Date.now()+CACHE_TTL});return [];}
+  const url=new URL("https://api.themoviedb.org/3/tv/"+encodeURIComponent(String(id))+"/season/"+encodeURIComponent(String(season.season_number)));
+  url.searchParams.set("api_key",env.TMDB_API_KEY);
+  let values=[];
+  try{
+    const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000)});
+    if(response.ok){
+      const data=await response.json();
+      values=(data.episodes||[]).map(e=>Number(e.runtime)).filter(x=>Number.isFinite(x)&&x>0);
+    }
+  }catch{/* Unknown episode runtime remains ineligible under the strict minimum. */}
+  seasonRuntimeCache.set(String(id),{values,expires:Date.now()+CACHE_TTL});
+  return values;
+}
 function official(details){
   return (details.production_companies||[]).some(c=>{
     const name=String(c?.name||"").trim().toLowerCase(),id=Number(c?.id);
@@ -158,7 +179,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
     const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
     const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating||13);
-    const runtimeValues=media==="tv"?(details.episode_run_time||[]):[details.runtime];
+    const runtimeValues=media==="tv"?await tvEpisodeRuntimeValues(item.id,details,env):[details.runtime];
     const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed&&runtimeAllowed;
