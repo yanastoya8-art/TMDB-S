@@ -298,7 +298,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const SHARD_WAVE_SIZE=2; // Lower concurrency to avoid TMDB rate-limit bursts.
   const countries=countryInclude.length?["",...countryInclude]:[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
-  const eligible:any[]=seed?.eligible || [];
+  // Clone the seed array before appending this page. Mutating seed.eligible in place
+  // makes previousIds include the new shard results and breaks stable page boundaries.
+  const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   while(new Set(eligible.map(item=>String(item.id))).size<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
