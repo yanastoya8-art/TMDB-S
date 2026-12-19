@@ -37,11 +37,14 @@ jobs:
           done
           printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY
       - name: Set Movie of the Night API key
-        if: ${{ secrets.MOVIE_OF_THE_NIGHT_API_KEY != '' }}
         env:
           MOVIE_OF_THE_NIGHT_API_KEY: ${{ secrets.MOVIE_OF_THE_NIGHT_API_KEY }}
         run: |
-          printf '%s' "$MOVIE_OF_THE_NIGHT_API_KEY" | npx wrangler secret put MOVIE_OF_THE_NIGHT_API_KEY --config wrangler-filter.toml
+          if [ -n "$MOVIE_OF_THE_NIGHT_API_KEY" ]; then
+            printf '%s' "$MOVIE_OF_THE_NIGHT_API_KEY" | npx wrangler secret put MOVIE_OF_THE_NIGHT_API_KEY --config wrangler-filter.toml
+          else
+            echo "MOVIE_OF_THE_NIGHT_API_KEY is not configured; Spanish-dub exceptions will remain disabled until it is added."
+          fi
       - name: Check filter Worker JavaScript syntax
         run: node --check tmdb-filter-worker.js
       - name: Deploy catalogue Worker
