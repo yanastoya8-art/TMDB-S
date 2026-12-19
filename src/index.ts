@@ -74,7 +74,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v60-conservative-sort-boundaries";
+const CACHE_VERSION = "catalogue-v61-global-rating-stream";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -441,7 +441,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SHARD_WAVE_SIZE=4; // Run the same bounded shard budget in fewer waves to reduce wall-clock latency.
-  const scanYears:(number|null)[]=upcoming?[null]:[...new Set(
+  // Rating order must be evaluated against one global TMDB stream. Splitting
+  // vote_average sorting into year shards makes page boundaries incomparable:
+  // a later page from an older year can contain a higher rating than the
+  // apparent cutoff from another year's first page. Keep the date range in the
+  // shared Discover query and apply include/exclude year preferences locally.
+  const scanYears:(number|null)[]=upcoming||initialSortField==="vote_average"?[null]:[...new Set(
     (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
   )].sort((a,b)=>(b as number)-(a as number));
