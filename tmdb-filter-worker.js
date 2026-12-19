@@ -202,7 +202,7 @@ export default {
     if(request.method==="GET"&&url.pathname==="/debug-title"){
       const media=url.searchParams.get("media")==="movie"?"movie":"tv";
       const id=String(url.searchParams.get("id")||"");
-      if(!/^\\d+$/.test(id)) return Response.json({error:"Invalid ID"},{status:400});
+      if(!id||[...id].some(ch=>ch<"0"||ch>"9")) return Response.json({error:"Invalid ID"},{status:400});
       try{
         const details=await tmdbDetails(media,id,env);
         const item={...details,genre_ids:(details.genres||[]).map(g=>g.id)};
@@ -214,8 +214,8 @@ export default {
           signal:AbortSignal.timeout(8000),redirect:"follow"
         });
         const raw=(await direct.text()).slice(0,100000);
-        const plain=raw.replace(/<script[\\s\\S]*?<\\/script>/gi," ").replace(/<style[\\s\\S]*?<\\/style>/gi," ").replace(/<[^>]*>/g," ").replace(/\\s+/g," ");
-        const languageBlock=(plain.match(/Idiomas\\s*:\\s*([^<]{0,80})/i)||[])[1]||"";
+        const plain=raw.replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]*>/g," ").replace(/\s+/g," ");
+        const languageBlock=(plain.match(/Idiomas\s*:\s*([^<]{0,80})/i)||[])[1]||"";
         let indexSize=null,indexHas=null;
         if(media==="tv"){
           try{const index=await loadRepelisTvIndex();indexSize=index.size;indexHas=index.has(id);}catch{}
