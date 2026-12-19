@@ -40,11 +40,13 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
     }
     throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
   };
-  // Split each 20-title TMDB page across two filter-worker invocations.
-  // Each invocation can then stay below Cloudflare's per-invocation subrequest cap,
-  // including when it has to load the SeriesYonkis catalogue or TV runtimes.
-  const [first,second]=await Promise.all([scanPart(0,10),scanPart(10,10)]);
-  return {...first,results:[...(first.results||[]),...(second.results||[])]};
+  // Process a full 20-title TMDB page in one filter-worker invocation.
+  // The filter worker evaluates candidates in pairs, keeping its own outbound
+  // request count bounded while halving service-binding subrequests in the
+  // catalogue worker. This matters for sparse filters (for example animation),
+  // which otherwise exhaust the main Worker subrequest budget before filling
+  // a logical 30-title page.
+  return await scanPart(0,20);
 }
 const CACHE_VERSION = "catalogue-v24-round-robin-country-pagination";
 const TTL = 5 * 60_000;
