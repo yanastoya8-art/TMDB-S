@@ -18,19 +18,19 @@ async function loadSeriesYonkisCatalogue(media){
   const pending=seriesYonkisCatalogueLoads.get(key);
   if(pending) return pending;
   const edgeKey=new Request("https://tmdb-filter.internal/__seriesyonkis_catalogue/"+key);
-  if(seriesYonkisEdgeCache){
-    try{
-      const hit=await seriesYonkisEdgeCache.match(edgeKey);
-      if(hit){
-        const entries=await hit.json();
-        if(Array.isArray(entries)&&entries.length){
-          seriesYonkisCatalogueCache.set(key,{entries,expires:Date.now()+SERIESYONKIS_TTL});
-          return entries;
-        }
-      }
-    }catch{/* Edge cache is an optimization; load the public sitemaps below. */}
-  }
   const load=(async()=>{
+    if(seriesYonkisEdgeCache){
+      try{
+        const hit=await seriesYonkisEdgeCache.match(edgeKey);
+        if(hit){
+          const entries=await hit.json();
+          if(Array.isArray(entries)&&entries.length){
+            seriesYonkisCatalogueCache.set(key,{entries,expires:Date.now()+SERIESYONKIS_TTL});
+            return entries;
+          }
+        }
+      }catch{/* Edge cache is an optimization; load the public sitemaps below. */}
+    }
     const headers={accept:"application/xml,text/xml,text/plain","user-agent":"Mozilla/5.0 Eclipse catalogue metadata checker"};
     const indexResponse=await fetch("https://seriesyonkis.cx/sitemap_index.xml",{
       headers,signal:AbortSignal.timeout(10000),cf:{cacheEverything:true,cacheTtl:21600}
