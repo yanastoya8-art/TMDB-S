@@ -328,7 +328,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  const MAX_SCAN_SHARDS_PER_INVOCATION=35;
+  const MAX_SCAN_SHARDS_PER_INVOCATION=20;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
@@ -336,7 +336,19 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
   )].sort((a,b)=>(b as number)-(a as number));
-  const cursors=seed?.cursors || scanYears.map(year=>({country:"",year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:null}));
+  const initialSortMatch=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
+  const initialSortField=initialSortMatch?.[1]||"";
+  const initialSortDirection=initialSortMatch?.[2]==="desc"?-1:1;
+  const dateSortField=media==="movie"?"primary_release_date":"first_air_date";
+  const cursors=seed?.cursors || scanYears.map(year=>({
+    country:"",year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
+    // Year partitions provide a safe sort upper/lower bound before their first
+    // TMDB page is scanned. This lets date sorts skip years that cannot beat
+    // the current page cutoff instead of fanning out across every year.
+    boundary:year!==null&&initialSortField===dateSortField
+      ?(initialSortDirection===-1?String(year)+"-12-31":String(year)+"-01-01")
+      :null
+  }));
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   let countryWaveOffset=Math.max(0,Number(seed?.countryWaveOffset||0));
