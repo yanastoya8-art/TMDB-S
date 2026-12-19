@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v32-two-page-filter-batches";
+const CACHE_VERSION = "catalogue-v33-single-global-stream";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -317,7 +317,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=120;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
-  const countries=countryInclude.length?[countryInclude.join("|"),""]:[""];
+  const countries=[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0,boundary:null}));
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
@@ -379,7 +379,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const jobs=Array.from({length:Math.min(SHARD_WAVE_SIZE,active.length)},(_,i)=>{
       const cursor=active[(countryWaveOffset+i)%active.length];
       const first=cursor.page;
-      const last=Math.min(first+1,cursor.totalPages,MAX_TMDB_PAGES_PER_COUNTRY);
+      const last=Math.min(first,cursor.totalPages,MAX_TMDB_PAGES_PER_COUNTRY);
       return {cursor,pages:Array.from({length:Math.max(1,last-first+1)},(_,offset)=>first+offset)};
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
