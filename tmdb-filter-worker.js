@@ -1,7 +1,7 @@
 const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
-const repelisCache=new Map();
-const REPELIS_TTL=6*60*60*1000;
+const spanishAudioCache=new Map();
+const SPANISH_AUDIO_TTL=12*60*60*1000;
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 async function tmdbDetails(media,id,env){
@@ -31,112 +31,56 @@ async function tmdbDetails(media,id,env){
   }
   throw lastError||new Error("TMDB detail request failed after retry");
 }
-let repelisBlockedUntil=0;
-let repelisTvIndexCache=null;
-let repelisTvIndexPromise=null;
-function repelisIdsFromHtml(html,media){
-  const ids=new Set();
-  for(const match of html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)){
-    const href=match[1];
-    const idMatch=media==="tv"?href.match(/\/ver-serie\/(\d+)/i):href.match(/\/ver-pelicula\/(\d+)/i);
-    if(idMatch) ids.add(String(idMatch[1]));
-  }
-  return ids;
-}
-async function fetchRepelisViaRelay(urls,env,includeLinks=false){
-  const relayBase=String(env.REPELIS_RELAY_URL||"").trim();
-  if(!relayBase) throw new Error("REPELIS_RELAY_URL is not configured.");
-  const response=await fetch(new URL("/fetch",relayBase),{
-    method:"POST",
-    headers:{"content-type":"application/json",accept:"application/json"},
-    body:JSON.stringify({urls,format:"html",links:includeLinks}),
-    signal:AbortSignal.timeout(35000)
-  });
-  if(!response.ok){
-    if(response.status===429||response.status>=500) repelisBlockedUntil=Date.now()+60*1000;
-    throw new Error("Self-hosted RepelisHD relay HTTP "+response.status);
-  }
-  const payload=await response.json();
-  const results=Array.isArray(payload.results)?payload.results:[];
-  const errors=Array.isArray(payload.errors)?payload.errors:[];
-  if(errors.length) throw new Error("RepelisHD browser relay failed: "+String(errors[0].error||"unknown fetch error"));
-  return results.map(result=>({url:String(result.url||""),html:String(result.text||"")+(includeLinks?" "+(result.links||[]).map(link=>'href="'+String(link)+'"').join(" "):"")}));
-}
-async function fetchRepelisCataloguePages(audio,firstPage,pages,env){
-  const urls=[];
-  for(let page=firstPage;page<=pages;page++){
-    urls.push("https://www1.repelishd.ws/explorar?t=tv&ver="+audio+"&sort=valoracion&page="+page);
-  }
-  return fetchRepelisViaRelay(urls,env);
-}
-async function loadRepelisTvIndex(env){
-  if(repelisTvIndexCache&&repelisTvIndexCache.expires>Date.now()) return repelisTvIndexCache.ids;
-  if(repelisTvIndexPromise) return repelisTvIndexPromise;
-  repelisTvIndexPromise=(async()=>{
-    try{
-      const first=await fetchRepelisViaRelay([
-        "https://www1.repelishd.ws/explorar?t=tv&ver=latino&sort=valoracion&page=1",
-        "https://www1.repelishd.ws/explorar?t=tv&ver=castellano&sort=valoracion&page=1"
-      ],env,true);
-      const pageCount=(html)=>Math.max(1,Math.min(12,Number((html.match(/Página\s+\d+\s+de\s+(\d+)/i)||[])[1]||1)));
-      const latino=first.find(x=>x.url.includes("ver=latino"))||first[0];
-      const castellano=first.find(x=>x.url.includes("ver=castellano"))||first[1];
-      const latinoPages=pageCount(latino.html),castellanoPages=pageCount(castellano.html);
-      const ids=new Set([
-        ...repelisIdsFromHtml(latino.html,"tv"),
-        ...repelisIdsFromHtml(castellano.html,"tv")
-      ]);
-      const extra=[];
-      for(let page=2;page<=latinoPages;page++) extra.push("https://www1.repelishd.ws/explorar?t=tv&ver=latino&sort=valoracion&page="+page);
-      for(let page=2;page<=castellanoPages;page++) extra.push("https://www1.repelishd.ws/explorar?t=tv&ver=castellano&sort=valoracion&page="+page);
-      for(let offset=0;offset<extra.length;offset+=10){
-        const batch=await fetchRepelisViaRelay(extra.slice(offset,offset+10),env,true);
-        for(const page of batch) for(const id of repelisIdsFromHtml(page.html,"tv")) ids.add(id);
+function hasSpanishAudioInOptions(optionsByCountry){
+  if(!optionsByCountry||typeof optionsByCountry!=="object") return false;
+  for(const options of Object.values(optionsByCountry)){
+    if(!Array.isArray(options)) continue;
+    for(const option of options){
+      // Only audio tracks count; subtitle languages never qualify.
+      for(const audio of Array.isArray(option?.audios)?option.audios:[]){
+        const language=String(audio?.language||"").trim().toLowerCase();
+        if(language==="spa"||language==="es") return true;
       }
-      if(!ids.size) throw new Error("RepelisHD TV catalogue returned no title IDs");
-      repelisTvIndexCache={ids,expires:Date.now()+REPELIS_TTL};
-      return ids;
-    }catch(error){
-      repelisTvIndexCache={ids:new Set(),expires:Date.now()+60*1000};
-      throw error;
-    }finally{
-      repelisTvIndexPromise=null;
     }
-  })();
-  return repelisTvIndexPromise;
+  }
+  return false;
 }
-function repelisHasSpanishAudio(html){
-  const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
-    .replace(/<style[\s\S]*?<\/style>/gi," ")
-    .replace(/<[^>]*>/g," ")
-    .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-    .replace(/&quot;/gi,'"').replace(/\s+/g," ");
-  const languageBlock=(text.match(/Idiomas\s*:\s*([^<]{0,80})/i)||[])[1]||"";
-  const compactLanguages=languageBlock.toUpperCase().replace(/[^A-Z]/g,"");
-  return compactLanguages.startsWith("LAT")||compactLanguages.startsWith("CAS");
+function hasSpanishAudioInShow(show){
+  if(hasSpanishAudioInOptions(show?.streamingOptions)) return true;
+  for(const season of Array.isArray(show?.seasons)?show.seasons:[]){
+    if(hasSpanishAudioInOptions(season?.streamingOptions)) return true;
+    for(const episode of Array.isArray(season?.episodes)?season.episodes:[]){
+      if(hasSpanishAudioInOptions(episode?.streamingOptions)) return true;
+    }
+  }
+  return false;
 }
-async function hasRepelisSpanishDub(media,item,env){
+async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
-  if(Date.now()<repelisBlockedUntil) return false;
-  const cached=repelisCache.get(key);
+  const cached=spanishAudioCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
+  const apiKey=String(env.MOVIE_OF_THE_NIGHT_API_KEY||"").trim();
+  if(!apiKey) return false;
   try{
-    if(media==="tv"){
-      const index=await loadRepelisTvIndex(env);
-      if(index.has(String(item.id))){
-        repelisCache.set(key,{available:true,expires:Date.now()+REPELIS_TTL});
-        return true;
-      }
+    const type=media==="tv"?"tv":"movie";
+    const url=new URL("https://api.movieofthenight.com/v4/shows/"+type+"/"+encodeURIComponent(String(item.id)));
+    if(media==="tv") url.searchParams.set("series_granularity","season");
+    const response=await fetch(url,{
+      headers:{"X-API-Key":apiKey,accept:"application/json"},
+      signal:AbortSignal.timeout(7000),
+      cf:{cacheEverything:true,cacheTtl:21600}
+    });
+    if(response.status===404){
+      spanishAudioCache.set(key,{available:false,expires:Date.now()+60*60*1000});
+      return false;
     }
-    const route=media==="tv"?"ver-serie":"ver-pelicula";
-    const pages=await fetchRepelisViaRelay([
-      "https://www1.repelishd.ws/"+route+"/"+encodeURIComponent(String(item.id))
-    ],env);
-    const available=pages.length>0&&repelisHasSpanishAudio(pages[0].html);
-    repelisCache.set(key,{available,expires:Date.now()+(available?REPELIS_TTL:10*60*1000)});
+    if(!response.ok) throw new Error("Movie of the Night API HTTP "+response.status);
+    const show=await response.json();
+    const available=hasSpanishAudioInShow(show);
+    spanishAudioCache.set(key,{available,expires:Date.now()+(available?SPANISH_AUDIO_TTL:60*60*1000)});
     return available;
   }catch{
-    repelisCache.set(key,{available:false,expires:Date.now()+60*1000});
+    spanishAudioCache.set(key,{available:false,expires:Date.now()+60*1000});
     return false;
   }
 }
@@ -177,19 +121,19 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const itemCountries=(item.origin_country||[]).map(x=>String(x).toUpperCase());
     const itemInPreferredCountry=!preferredCountries.length||itemCountries.some(c=>preferredCountries.includes(c));
     // Reject foreign-language / out-of-region candidates before fetching full
-    // TMDB details when RepelisHD cannot verify the Spanish-dub exception.
-    const needsEarlyRepelis=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
-    const earlyRepelis=needsEarlyRepelis?await hasRepelisSpanishDub(media,item,env):false;
-    if(!nativeAllowedFromItem&&!earlyRepelis) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlyRepelis) return {id:String(item.id),eligible:false};
+    // TMDB details when Movie of the Night cannot verify the Spanish-dub exception.
+    const needsEarlySpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
+    const earlySpanishAudio=needsEarlySpanishAudio?await hasSpanishDub(media,item,env):false;
+    if(!nativeAllowedFromItem&&!earlySpanishAudio) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySpanishAudio) return {id:String(item.id),eligible:false};
     const details=await tmdbDetails(media,item.id,env);
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
-    const repelis=earlyRepelis;
+    const spanishAudio=earlySpanishAudio;
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
-    const countryAllowed=!preferredCountries.length||originInPreferredCountry||repelis;
+    const countryAllowed=!preferredCountries.length||originInPreferredCountry||spanishAudio;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
     const countryOrder=[String(certCountry||"US").toUpperCase(),...countries];
     const ratingEntries=media==="tv"?ratings.map(x=>({country:x.iso_3166_1,rating:x.rating})) :
@@ -204,7 +148,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const runtimeValues=media==="tv"?(details.episode_run_time||[]):[details.runtime];
     const runtimeAllowed=!runtimeValues.length||runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
     const isOfficial=official(details), anime=isAnime(item,details,media);
-    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||repelis)&&ageAllowed&&runtimeAllowed;
+    const eligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed&&runtimeAllowed;
     return {id:String(item.id),eligible};
   }catch{return {id:String(item.id),eligible:false};}
 }
@@ -240,7 +184,7 @@ export default {
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
         const results=[];
-      // Bound detail/RepelisHD fan-out per shard. Twelve page shards can run
+      // Bound detail/Movie of the Night fan-out per shard. Twelve page shards can run
       // together without flooding TMDB with hundreds of simultaneous requests.
       for(let offset=0;offset<items.length;offset+=9){
         const batch=await Promise.all(items.slice(offset,offset+9).map(item=>
