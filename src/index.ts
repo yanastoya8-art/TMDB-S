@@ -1,4 +1,34 @@
-export interface Env { TMDB_API_KEY: string; ASSETS: Fetcher; TMDB_FILTER_SERVICE: Fetcher; SCAN_STATE?: KVNamespace }
+export interface Env { TMDB_API_KEY: string; ASSETS: Fetcher; TMDB_FILTER_SERVICE: Fetcher; SCAN_STATE?: KVNamespace; SCAN_STATE_DO?: any }
+
+// A Durable Object provides strongly consistent cursor storage across Worker POPs.
+export class ScanState {
+  constructor(private state: DurableObjectState) {}
+  async fetch(request: Request): Promise<Response> {
+    if (request.method === "PUT") {
+      const incoming = (await request.json() as any)?.seed;
+      if (!incoming || typeof incoming !== "object") return Response.json({error:"Invalid scan seed"},{status:400});
+      const current = await this.state.storage.get<any>("seed");
+      const progress = (value:any) => Math.max(0,Number(value?.shardsScanned||0)) +
+        (Array.isArray(value?.cursors) ? value.cursors.reduce((sum:number,c:any)=>sum+Math.max(0,Number(c?.page||0)-1),0) : 0);
+      if (!current || progress(incoming) >= progress(current)) await this.state.storage.put("seed",incoming);
+      return Response.json({ok:true});
+    }
+    if (request.method === "GET") return Response.json({seed:(await this.state.storage.get<any>("seed")) ?? null});
+    return new Response("Method not allowed",{status:405});
+  }
+}
+
+async function durableScanSeed(env:Env|undefined,key:string,seed?:any):Promise<any> {
+  try {
+    const namespace=env?.SCAN_STATE_DO;
+    if(!namespace) return undefined;
+    const stub=namespace.get(namespace.idFromName(key));
+    const response=await stub.fetch("https://scan-state.internal/seed",seed===undefined?{method:"GET"}:{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({seed})});
+    if(!response.ok) return undefined;
+    if(seed!==undefined) return true;
+    return (await response.json() as any)?.seed ?? undefined;
+  } catch { return undefined; }
+}
 
 const CORS: Record<string,string> = {
   "Access-Control-Allow-Origin":"*",
@@ -279,6 +309,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     // Collect all available snapshots and keep the furthest cursor instead
     // of accepting the first (possibly stale) read.
     let best=scanSeeds.get(cacheKey);
+    const durable=await durableScanSeed(env,cacheKey);
+    if(durable && seedProgress(durable)>seedProgress(best)) best=durable;
     const stableKey="scan-page:"+scanIdentityKey+":"+String(logicalPage);
     for(let attempt=0;attempt<5;attempt++){
       if(env?.SCAN_STATE){
@@ -309,6 +341,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
     let best=scanSeeds.get(previousCacheKey);
+    const durable=await durableScanSeed(env,previousCacheKey);
+    if(durable && seedProgress(durable)>seedProgress(best)) best=durable;
     const stableKey="scan-page:"+scanIdentityKey+":"+String(page-1);
     const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
     previousUrl.searchParams.set("key",previousCacheKey);
@@ -559,6 +593,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   if(shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
+  // Persist the authoritative cursor before returning; unlike KV, a Durable
+  // Object read-after-write is strongly consistent from every Worker POP.
+  await durableScanSeed(env,cacheKey,nextScanSeed);
   if(env?.SCAN_STATE){
     const serializedSeed=JSON.stringify(nextScanSeed);
     await Promise.all([
