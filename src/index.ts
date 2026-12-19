@@ -248,6 +248,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       try{
         const warmed=await pending;
         const warmedBody=await warmed.clone().text();
+        // A prefetched request runs without an ExecutionContext, so it cannot
+        // warm its own successor. When the client consumes that page, continue
+        // the chain using the cursor persisted by the completed prefetch.
+        prefetchNext(await loadScanSeed());
         return new Response(warmedBody,{status:warmed.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"PREFETCH-HIT"}});
       }catch{/* fall through and perform the request normally */}
     }
