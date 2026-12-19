@@ -97,10 +97,10 @@ jobs:
           if (!seriesYonkisResponse.ok || !seriesYonkis.ok ||
               Number(seriesYonkis.counts?.tv || 0) < 500 ||
               Number(seriesYonkis.counts?.movies || 0) < 1000 ||
-              !seriesYonkis.knownMatches?.darkTv || !seriesYonkis.knownMatches?.gladiatorMovie) {
+              !seriesYonkis.knownMatches?.darkTv || !seriesYonkis.knownMatches?.gladiatorMovie || !seriesYonkis.knownMatches?.foreignLanguageHeroMovie) {
             throw new Error("SeriesYonkis catalogues or known title matching failed: " + JSON.stringify(seriesYonkis));
           }
-          console.log("PASS SeriesYonkis TV/movie catalogues and Dark/Gladiator matches:", JSON.stringify(seriesYonkis));
+          console.log("PASS SeriesYonkis TV/movie catalogues and Dark/Gladiator/Hero matches:", JSON.stringify(seriesYonkis));
           const darkParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
