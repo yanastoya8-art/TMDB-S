@@ -238,10 +238,9 @@ export default {
         const limit=Math.max(1,Math.min(10,Number(body.limit)||10));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
-      // Bound detail/Movie of the Night fan-out per shard. Twelve page shards can run
-      // together without flooding TMDB with hundreds of simultaneous requests.
-      for(let offset=0;offset<batchItems.length;offset+=5){
-        const batch=await Promise.all(batchItems.slice(offset,offset+5).map(item=>
+      // Keep each 10-title half below the Workers Free external-subrequest ceiling.
+      for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=5){
+        const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+5).map(item=>
           obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
           evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage)
         ));
