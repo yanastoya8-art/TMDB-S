@@ -36,9 +36,9 @@ let repelisTvIndexCache=null;
 let repelisTvIndexPromise=null;
 function repelisIdsFromHtml(html,media){
   const ids=new Set();
-  for(const match of html.matchAll(/href\\s*=\\s*["']([^"']+)["']/gi)){
+  for(const match of html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)){
     const href=match[1];
-    const idMatch=media==="tv"?href.match(/\\/ver-serie\\/(\\d+)/i):href.match(/\\/ver-pelicula\\/(\\d+)/i);
+    const idMatch=media==="tv"?href.match(/\/ver-serie\/(\d+)/i):href.match(/\/ver-pelicula\/(\d+)/i);
     if(idMatch) ids.add(String(idMatch[1]));
   }
   return ids;
@@ -77,7 +77,7 @@ async function loadRepelisTvIndex(env){
         "https://www1.repelishd.ws/explorar?t=tv&ver=latino&sort=valoracion&page=1",
         "https://www1.repelishd.ws/explorar?t=tv&ver=castellano&sort=valoracion&page=1"
       ],env,true);
-      const pageCount=(html)=>Math.max(1,Math.min(12,Number((html.match(/Página\\s+\\d+\\s+de\\s+(\\d+)/i)||[])[1]||1));
+      const pageCount=(html)=>Math.max(1,Math.min(12,Number((html.match(/Página\s+\d+\s+de\s+(\d+)/i)||[])[1]||1));
       const latino=first.find(x=>x.url.includes("ver=latino"))||first[0];
       const castellano=first.find(x=>x.url.includes("ver=castellano"))||first[1];
       const latinoPages=pageCount(latino.html),castellanoPages=pageCount(castellano.html);
@@ -105,12 +105,12 @@ async function loadRepelisTvIndex(env){
   return repelisTvIndexPromise;
 }
 function repelisHasSpanishAudio(html){
-  const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi," ")
-    .replace(/<style[\\s\\S]*?<\\/style>/gi," ")
+  const text=html.replace(/<script[\s\S]*?<\/script>/gi," ")
+    .replace(/<style[\s\S]*?<\/style>/gi," ")
     .replace(/<[^>]*>/g," ")
     .replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'")
-    .replace(/&quot;/gi,'"').replace(/\\s+/g," ");
-  const languageBlock=(text.match(/Idiomas\\s*:\\s*([^<]{0,80})/i)||[])[1]||"";
+    .replace(/&quot;/gi,'"').replace(/\s+/g," ");
+  const languageBlock=(text.match(/Idiomas\s*:\s*([^<]{0,80})/i)||[])[1]||"";
   const compactLanguages=languageBlock.toUpperCase().replace(/[^A-Z]/g,"");
   return compactLanguages.startsWith("LAT")||compactLanguages.startsWith("CAS");
 }
