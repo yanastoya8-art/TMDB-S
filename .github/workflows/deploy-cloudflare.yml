@@ -60,7 +60,7 @@ jobs:
             return { body, cache: response.headers.get("x-cache") || "MISS", ms: Date.now()-started };
           }
           const common = new URLSearchParams({
-            sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2025",
+            sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2026",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU"
           });
@@ -89,7 +89,7 @@ jobs:
           }
           const animationParams = new URLSearchParams([...common, ["genreInclude","animation"], ["page","1"]]);
           const animation = await get("/api/eclipse/tv", animationParams);
-          if (!Array.isArray(animation.body.results)) throw new Error("Animation filter did not return a result array.");
+          if (!Array.isArray(animation.body.results) || animation.body.results.length !== 30) throw new Error("Animation filter did not return 30 eligible results.");
           const animeLeak = animation.body.results.filter(x =>
             ["ja","zh","ko"].includes(String(x.original_language||"").toLowerCase()) ||
             (x.origin_country||[]).some(c => ["JP","CN","KR"].includes(String(c).toUpperCase()))
