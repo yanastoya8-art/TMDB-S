@@ -74,7 +74,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v56-durable-cursor-hash";
+const CACHE_VERSION = "catalogue-v57-page-publication-snapshot";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -373,6 +373,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       }
       if(attempt<4) await new Promise(resolve=>setTimeout(resolve,150*Math.pow(2,attempt)));
     }
+    // The previous page's cursor is stored with its pre-page published IDs
+    // so retries can reproduce that same page. Advance the published-ID set
+    // only when it is inherited by the next logical page.
+    if(best && Array.isArray(best.publishedIdsAfterPage)) {
+      best={...best,publishedIds:best.publishedIdsAfterPage};
+    }
     if(best) rememberScanSeed(previousCacheKey,best);
     return best;
   };
@@ -595,7 +601,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const body=JSON.stringify(result);
   const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
   if(shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
-  const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
+  // Keep the current page reproducible on retries. The IDs published by
+  // this page are carried separately and applied only when page N+1 resumes
+  // from page N's cursor.
+  const nextScanSeed={eligible:uniqueEligible,publishedIds:[...publishedIds],publishedIdsAfterPage:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
   // Persist the authoritative cursor before returning; unlike KV, a Durable
   // Object read-after-write is strongly consistent from every Worker POP.
