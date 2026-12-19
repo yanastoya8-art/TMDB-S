@@ -36,15 +36,6 @@ jobs:
             sleep 5
           done
           printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY
-      - name: Set Movie of the Night API key
-        env:
-          MOVIE_OF_THE_NIGHT_API_KEY: ${{ secrets.MOVIE_OF_THE_NIGHT_API_KEY }}
-        run: |
-          if [ -n "$MOVIE_OF_THE_NIGHT_API_KEY" ]; then
-            printf '%s' "$MOVIE_OF_THE_NIGHT_API_KEY" | npx wrangler secret put MOVIE_OF_THE_NIGHT_API_KEY --config wrangler-filter.toml
-          else
-            echo "MOVIE_OF_THE_NIGHT_API_KEY is not configured; Spanish-dub exceptions will remain disabled until it is added."
-          fi
       - name: Check filter Worker JavaScript syntax
         run: node --check tmdb-filter-worker.js
       - name: Deploy catalogue Worker
@@ -100,7 +91,7 @@ jobs:
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
           if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
           console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
-          console.log("Spanish-audio checks use Movie of the Night API; live checks require MOVIE_OF_THE_NIGHT_API_KEY.");
+          console.log("Spanish-dub checks use public SpanishDB catalogues; no provider API key is required.");
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
