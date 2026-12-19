@@ -1,4 +1,4 @@
-export interface Env { TMDB_API_KEY: string; ASSETS: Fetcher; TMDB_FILTER_SERVICE: Fetcher }
+export interface Env { TMDB_API_KEY: string; ASSETS: Fetcher; TMDB_FILTER_SERVICE: Fetcher; SCAN_STATE?: KVNamespace }
 
 const CORS: Record<string,string> = {
   "Access-Control-Allow-Origin":"*",
@@ -225,11 +225,17 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const loadScanSeed=async()=>{
     const local=scanSeeds.get(cacheKey);
     if(local) return local;
+    if(env?.SCAN_STATE){
+      try{
+        const stored=await env.SCAN_STATE.get("scan:"+cacheKey);
+        if(stored){const seed=JSON.parse(stored);rememberScanSeed(cacheKey,seed);return seed;}
+      }catch{/* durable cursor cache is an optimization; a cold scan remains correct */}
+    }
     if(edgeCache){
       try{
         const stored=await edgeCache.match(new Request(edgeSeedCacheUrl.toString()));
         if(stored){const seed=await stored.json();rememberScanSeed(cacheKey,seed);return seed;}
-      }catch{/* seed cache is an optimization; a cold scan remains correct */}
+      }catch{/* edge cache is an optimization; a cold scan remains correct */}
     }
     return undefined;
   };
@@ -251,6 +257,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(!previousCacheKey) return undefined;
     const local=scanSeeds.get(previousCacheKey);
     if(local) return local;
+    if(env?.SCAN_STATE){
+      try{
+        const stored=await env.SCAN_STATE.get("scan:"+previousCacheKey);
+        if(stored){const value=JSON.parse(stored);rememberScanSeed(previousCacheKey,value);return value;}
+      }catch{/* durable cursor cache is an optimization; a cold scan remains the safe fallback */}
+    }
     if(edgeCache){
       try{
         const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
@@ -440,6 +452,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
+  if(env?.SCAN_STATE){
+    const durablePut=env.SCAN_STATE.put("scan:"+cacheKey,JSON.stringify(nextScanSeed),{expirationTtl:86400}).catch(()=>{});
+    if(ctx) ctx.waitUntil(durablePut); else await durablePut;
+  }
   if(edgeCache) {
     const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
     if(ctx) ctx.waitUntil(seedPut); else await seedPut;
