@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v51-global-sort-prefix-completion";
+const CACHE_VERSION = "catalogue-v52-final-short-page-completion";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -491,7 +491,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
-  const pageScanComplete=hasCompleteSortedPrefix();
+  const hasUnscannedSource=cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_YEAR));
+  const pageScanComplete=hasCompleteSortedPrefix()||!hasUnscannedSource;
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const uniqueEligible=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
   // Track IDs already returned on earlier logical pages. Re-sort every
@@ -509,7 +510,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // actually be served from eligible results, or indicate one more page while
   // an upstream country cursor still has unscanned source pages.
   const hasMoreEligible=unservedEligible.length>30;
-  const hasUnscannedSource=cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_YEAR));
   const hasMore=hasMoreEligible||hasUnscannedSource;
   const totalKnown=publishedIds.size+unservedEligible.length;
   const eligibleTotalPages=Math.max(1,Math.ceil(totalKnown/30));
