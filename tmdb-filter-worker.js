@@ -1,82 +1,54 @@
 const CACHE_TTL=6*60*60*1000;
 const cache=new Map();
 const spanishAudioCache=new Map();
-const SPANISH_AUDIO_TTL=12*60*60*1000;
-function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace("_","-").split("-")[0];}
+const SPANISH_AUDIO_TTL=6*60*60*1000;
+const spanishCatalogueCache=new Map();
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
-async function tmdbDetails(media,id,env){
-  const key=media+":"+id,cached=cache.get(key);
-  if(cached&&cached.expires>Date.now()) return cached.value;
-  const url=new URL("https://api.themoviedb.org/3/"+media+"/"+id);
-  url.searchParams.set("api_key",env.TMDB_API_KEY);
-  url.searchParams.set("append_to_response",media==="tv"?"keywords,content_ratings":"keywords,release_dates");
-  let lastError=null;
-  for(let attempt=0;attempt<2;attempt++){
-    try{
-      const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(5000),cf:{cacheEverything:true,cacheTtl:86400}});
-      if(!response.ok){
-        lastError=new Error("TMDB detail HTTP "+response.status);
-        if(response.status!==429&&response.status<500) throw lastError;
-        const retryAfter=Number(response.headers.get("Retry-After")||0);
-        if(attempt===0) await new Promise(resolve=>setTimeout(resolve,retryAfter>0?Math.min(1500,retryAfter*1000):300));
-        continue;
-      }
-      const value=await response.json();
-      cache.set(key,{value,expires:Date.now()+CACHE_TTL});
-      return value;
-    }catch(error){
-      lastError=error instanceof Error?error:new Error(String(error));
-      if(attempt===0) await new Promise(resolve=>setTimeout(resolve,300));
+function titleSlug(v){return normalizeTitle(v).replace(/\s+/g,"-");}
+async function loadSpanishDbCatalogue(media,dialect){
+  const key=media+":"+dialect,cached=spanishCatalogueCache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.entries;
+  const region=dialect==="latino"?"latin-america":"spain";
+  const type=media==="tv"?"tv-shows":"movies";
+  const entries=[];
+  // SpanishDB exposes its catalogues as public, server-rendered pages; no
+  // account, API key, browser relay, or paid metadata API is needed.
+  for(let page=1;page<=8;page++){
+    const url=new URL("https://www.spanishdb.com/browse/"+region+"/"+type);
+    if(page>1) url.searchParams.set("page",String(page));
+    const response=await fetch(url,{headers:{accept:"text/html","user-agent":"Mozilla/5.0 Eclipse metadata checker"},signal:AbortSignal.timeout(6000),cf:{cacheEverything:true,cacheTtl:21600}});
+    if(!response.ok) throw new Error("SpanishDB HTTP "+response.status);
+    const html=await response.text();
+    const rowPattern=/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+    let match;
+    while((match=rowPattern.exec(html))){
+      const row=match[1];
+      const link=row.match(/href=["'](\/browse\/(?:latin-america|spain)\/(?:tv-shows|movies)\/[^"'?#]+)["']/i);
+      if(!link) continue;
+      const label=row.replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/\s+/g," ").trim();
+      if(!/dubbed audio/i.test(label)) continue;
+      const slug=decodeURIComponent(link[1].split("/").pop());
+      entries.push({slug,path:link[1],dialect});
     }
+    // Stop when the site no longer returns catalogue rows.
+    if(!entries.length||!rowPattern.lastIndex) break;
   }
-  throw lastError||new Error("TMDB detail request failed after retry");
+  const unique=[...new Map(entries.map(x=>[x.path,x])).values()];
+  spanishCatalogueCache.set(key,{entries:unique,expires:Date.now()+SPANISH_AUDIO_TTL});
+  return unique;
 }
-function hasSpanishAudioInOptions(optionsByCountry){
-  if(!optionsByCountry||typeof optionsByCountry!=="object") return false;
-  for(const options of Object.values(optionsByCountry)){
-    if(!Array.isArray(options)) continue;
-    for(const option of options){
-      // Only audio tracks count; subtitle languages never qualify.
-      for(const audio of Array.isArray(option?.audios)?option.audios:[]){
-        const language=String(audio?.language||"").trim().toLowerCase();
-        if(language==="spa"||language==="es") return true;
-      }
-    }
-  }
-  return false;
-}
-function hasSpanishAudioInShow(show){
-  if(hasSpanishAudioInOptions(show?.streamingOptions)) return true;
-  for(const season of Array.isArray(show?.seasons)?show.seasons:[]){
-    if(hasSpanishAudioInOptions(season?.streamingOptions)) return true;
-    for(const episode of Array.isArray(season?.episodes)?season.episodes:[]){
-      if(hasSpanishAudioInOptions(episode?.streamingOptions)) return true;
-    }
-  }
-  return false;
-}
-async function hasSpanishDub(media,item,env){
+async function hasSpanishDub(media,item){
   const key=media+":"+String(item.id);
   const cached=spanishAudioCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
-  const apiKey=String(env.MOVIE_OF_THE_NIGHT_API_KEY||"").trim();
-  if(!apiKey) return false;
   try{
-    const type=media==="tv"?"tv":"movie";
-    const url=new URL("https://api.movieofthenight.com/v4/shows/"+type+"/"+encodeURIComponent(String(item.id)));
-    if(media==="tv") url.searchParams.set("series_granularity","season");
-    const response=await fetch(url,{
-      headers:{"X-API-Key":apiKey,accept:"application/json"},
-      signal:AbortSignal.timeout(7000),
-      cf:{cacheEverything:true,cacheTtl:21600}
-    });
-    if(response.status===404){
-      spanishAudioCache.set(key,{available:false,expires:Date.now()+60*60*1000});
-      return false;
-    }
-    if(!response.ok) throw new Error("Movie of the Night API HTTP "+response.status);
-    const show=await response.json();
-    const available=hasSpanishAudioInShow(show);
+    const names=[item.title,item.name,item.original_title,item.original_name].filter(Boolean).map(normalizeTitle);
+    const slugs=new Set(names.map(titleSlug));
+    const [latino,castellano]=await Promise.all([
+      loadSpanishDbCatalogue(media,"latino"),
+      loadSpanishDbCatalogue(media,"castellano")
+    ]);
+    const available=[...latino,...castellano].some(entry=>slugs.has(normalizeTitle(entry.slug.replace(/-/g," "))));
     spanishAudioCache.set(key,{available,expires:Date.now()+(available?SPANISH_AUDIO_TTL:60*60*1000)});
     return available;
   }catch{
@@ -123,7 +95,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // Reject foreign-language / out-of-region candidates before fetching full
     // TMDB details when Movie of the Night cannot verify the Spanish-dub exception.
     const needsEarlySpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
-    const earlySpanishAudio=needsEarlySpanishAudio?await hasSpanishDub(media,item,env):false;
+    const earlySpanishAudio=needsEarlySpanishAudio?await hasSpanishDub(media,item):false;
     if(!nativeAllowedFromItem&&!earlySpanishAudio) return {id:String(item.id),eligible:false};
     if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySpanishAudio) return {id:String(item.id),eligible:false};
     const details=await tmdbDetails(media,item.id,env);
