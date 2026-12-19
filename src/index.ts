@@ -440,7 +440,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const MAX_SCAN_SHARDS_PER_INVOCATION=12;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
-  const SHARD_WAVE_SIZE=2; // Keep scan fan-out below Cloudflare's per-invocation subrequest ceiling.
+  const SHARD_WAVE_SIZE=4; // Run the same bounded shard budget in fewer waves to reduce wall-clock latency.
   const scanYears:(number|null)[]=upcoming?[null]:[...new Set(
     (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
