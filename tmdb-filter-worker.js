@@ -104,7 +104,8 @@ async function hasRepelisSpanishDub(media,item){
       cf:{cacheEverything:true,cacheTtl:21600}
     });
     if(!response.ok){
-      repelisCache.set(key,{available:false,expires:Date.now()+60*1000});
+      if(response.status===403) repelisBlockedUntil=Date.now()+10*60*1000;
+      repelisCache.set(key,{available:false,expires:Date.now()+10*60*1000});
       return false;
     }
     const html=(await response.text()).slice(0,1_500_000);
@@ -119,7 +120,7 @@ async function hasRepelisSpanishDub(media,item){
     repelisCache.set(key,{available,expires:Date.now()+(available?REPELIS_TTL:60*1000)});
     return available;
   }catch{
-    repelisCache.set(key,{available:false,expires:Date.now()+60*1000});
+    repelisCache.set(key,{available:false,expires:Date.now()+10*60*1000});
     return false;
   }
 }
