@@ -77,7 +77,7 @@ async function loadRepelisTvIndex(env){
         "https://www1.repelishd.ws/explorar?t=tv&ver=latino&sort=valoracion&page=1",
         "https://www1.repelishd.ws/explorar?t=tv&ver=castellano&sort=valoracion&page=1"
       ],env,true);
-      const pageCount=(html)=>Math.max(1,Math.min(12,Number((html.match(/Página\s+\d+\s+de\s+(\d+)/i)||[])[1]||1));
+      const pageCount=(html)=>Math.max(1,Math.min(12,Number((html.match(/Página\s+\d+\s+de\s+(\d+)/i)||[])[1]||1)));
       const latino=first.find(x=>x.url.includes("ver=latino"))||first[0];
       const castellano=first.find(x=>x.url.includes("ver=castellano"))||first[1];
       const latinoPages=pageCount(latino.html),castellanoPages=pageCount(castellano.html);
