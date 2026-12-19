@@ -161,7 +161,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const selected=[...countryOrder.map(c=>ratingEntries.find(x=>x.country===c)).filter(Boolean),...ratingEntries];
     const ageMap={ "TV-Y":0,"TV-Y7":7,"TV-G":0,"TV-PG":10,"TV-14":14,"TV-MA":17,
       "G":0,"U":0,"PG":8,"PG-13":13,"12":12,"12A":12,"14A":14,"15":15,"M":15,"MA15+":15,
-      "18":18,"18A":18,"R":18,"R18+":18,"NC-17":18,"A":0,"B":12,"B-15":15,"C":18,"D":18,
+      "18":18,"18A":18,"R":17,"R18+":18,"NC-17":18,"A":0,"B":12,"B-15":15,"C":18,"D":18,
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
     const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
     const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating??13)&&selectedRating<=Number(maxAgeRating??99);
