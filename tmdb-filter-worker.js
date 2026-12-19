@@ -186,7 +186,7 @@ export default {
           hasSpanishDub("tv",{id:70523,name:"Dark",original_name:"Dark"}),
           hasSpanishDub("movie",{id:98,title:"Gladiator",original_title:"Gladiator"})
         ]);
-        return Response.json({ok:true,counts:{tvLatino:tvLatino.length,tvCastellano:tvCastellano.length,movieLatino:movieLatino.length,movieCastellano:movieCastellano.length},knownMatches:{darkTv:dark,gladiatorMovie:gladiator}});
+        return Response.json({ok:true,counts:{tvLatino:tvLatino.length,tvCastellano:tvCastellano.length,movieLatino:movieLatino.length,movieCastellano:movieCastellano.length},knownMatches:{darkTv:dark,gladiatorMovie:gladiator},contains:{dark:[...tvLatino,...tvCastellano].some(x=>x.normalized==="dark"),gladiator:[...movieLatino,...movieCastellano].some(x=>x.normalized==="gladiator")},samples:{tvLatino:tvLatino.slice(0,12).map(x=>x.title),movieLatino:movieLatino.slice(0,12).map(x=>x.title)}});
       }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"SpanishDB check failed"},{status:502});}
     }
 
