@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v48-canonical-page-seed-keys";
+const CACHE_VERSION = "catalogue-v49-stable-logical-page-cursors";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -229,6 +229,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // resolves the exact same cache/seed key regardless of client URL shape.
   cacheQuery.set("page",String(page));
   const cacheKey=CACHE_VERSION+":"+path+"?"+canonicalQuery(p)+"&local="+canonicalQuery(cacheQuery);
+  const scanIdentityParams=new URLSearchParams(p);
+  scanIdentityParams.delete("page");
+  const scanIdentityLocal=new URLSearchParams(cacheQuery);
+  scanIdentityLocal.delete("page");
+  const scanIdentityKey=CACHE_VERSION+":"+path+"?"+canonicalQuery(scanIdentityParams)+"&local="+canonicalQuery(scanIdentityLocal);
   const edgeCacheUrl=new URL("/__eclipse_cache",requestUrl.origin);
   edgeCacheUrl.searchParams.set("key",cacheKey);
   const edgeSeedCacheUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
@@ -266,6 +271,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   })();
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
+    if(env?.SCAN_STATE){
+      try{
+        const stable=await env.SCAN_STATE.get("scan-page:"+scanIdentityKey+":"+String(page-1));
+        if(stable){const value=JSON.parse(stable);rememberScanSeed(previousCacheKey,value);return value;}
+      }catch{/* Fall back to the legacy cache key below. */}
+    }
     const local=scanSeeds.get(previousCacheKey);
     if(local) return local;
     // KV replication can lag a page-N-1 write. Retry both durable and
@@ -506,8 +517,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
   if(env?.SCAN_STATE){
-    const durablePut=env.SCAN_STATE.put("scan:"+cacheKey,JSON.stringify(nextScanSeed),{expirationTtl:86400}).catch(()=>{});
-    await durablePut;
+    const serializedSeed=JSON.stringify(nextScanSeed);
+    await Promise.all([
+      env.SCAN_STATE.put("scan:"+cacheKey,serializedSeed,{expirationTtl:86400}),
+      env.SCAN_STATE.put("scan-page:"+scanIdentityKey+":"+String(logicalPage),serializedSeed,{expirationTtl:86400})
+    ]);
   }
   if(edgeCache) {
     const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
