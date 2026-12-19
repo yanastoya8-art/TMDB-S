@@ -282,7 +282,11 @@ export default {
         results.push(...batch);
       }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
-        return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
+        const sortField=String(params.get("sort_by")||"popularity.desc").split(".")[0];
+        const boundaryField=sortField==="primary_release_date"?"release_date":sortField;
+        const lastItem=items[items.length-1];
+        const sortBoundary=lastItem?(lastItem[boundaryField]??(boundaryField==="title"?lastItem.name:boundaryField==="name"?lastItem.title:null)):null;
+        return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,sortBoundary,
           results:batchItems.filter(item=>eligibleIds.has(String(item.id)))},
           {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
       }catch(error){
