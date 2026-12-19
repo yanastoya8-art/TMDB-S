@@ -48,7 +48,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   // a logical 30-title page.
   return await scanPart(0,20);
 }
-const CACHE_VERSION = "catalogue-v27-published-page-sort";
+const CACHE_VERSION = "catalogue-v28-complete-sort-prefix";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -335,7 +335,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // three. Otherwise the global + first two country cursors can consume their
   // entire catalogues before later selected countries are ever scanned.
   let countryWaveOffset=Math.max(0,Number(seed?.countryWaveOffset||0));
-  while(new Set(eligible.map(item=>String(item.id))).size<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
+  const requiredSourcePages=Math.ceil(targetCount/20);
+  while((new Set(eligible.map(item=>String(item.id))).size<targetCount || cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY,requiredSourcePages))) && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
@@ -427,7 +428,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
-    tmdbPagesScanned:shardsScanned,countriesScanned:countries,
+    tmdbPagesScanned:shardsScanned,countriesScanned:cursors.filter(c=>c.page>1).map(c=>c.country),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
