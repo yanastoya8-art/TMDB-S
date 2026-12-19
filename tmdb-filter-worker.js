@@ -27,13 +27,20 @@ async function loadSpanishDbCatalogue(media,dialect){
       const row=match[1];
       if(!/dubbed audio/i.test(row)) continue;
       const cells=[...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(x=>x[1]);
-      const titleCell=cells.find(cell=>/dubbed audio/i.test(cell));
-      if(!titleCell) continue;
-      const title=titleCell.replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi," ")
+      const statusIndex=cells.findIndex(cell=>/dubbed audio/i.test(cell));
+      if(statusIndex<0) continue;
+      const cleanCell=cell=>cell.replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi," ")
         .replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&")
         .replace(/&#39;|&apos;/gi,"'").replace(/&quot;/gi,'"')
         .replace(/\s+/g," ").trim();
-      if(title) entries.push({title,normalized:normalizeTitle(title),dialect});
+      let title=cleanCell(cells[statusIndex]);
+      // Some SpanishDB table layouts put the audio label in its own cell;
+      // in that case, the title is the nearest non-empty cell immediately before it.
+      if(!title){
+        for(let i=statusIndex-1;i>=0&&!title;i--) title=cleanCell(cells[i]);
+      }
+      if(title&&!/^(dubbed audio|original audio|more details)$/i.test(title))
+        entries.push({title,normalized:normalizeTitle(title),dialect});
     }
     if(new Set(entries.map(x=>x.title)).size===beforePage) break;
   }
