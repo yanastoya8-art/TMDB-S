@@ -567,8 +567,14 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     ]);
   }
   if(edgeCache) {
-    const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
-    if(ctx) ctx.waitUntil(seedPut); else await seedPut;
+    // The scan cursor is required by the very next page-resume request.
+    // Do not defer this Cache API write to waitUntil: clients retry partial
+    // scans immediately, and a cold Worker isolate can otherwise read the
+    // previous cursor snapshot repeatedly while KV propagation catches up.
+    // Await the per-POP cache write before returning the partial response.
+    try {
+      await edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}}));
+    } catch { /* Durable KV remains the fallback if Cache API is unavailable. */ }
     if(shouldCacheResponse){
       const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
         "Content-Type":"application/json","Cache-Control":"public, max-age=300"
