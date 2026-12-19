@@ -16,6 +16,7 @@ async function loadSpanishDbCatalogue(media,dialect){
   for(let page=1;page<=8;page++){
     const url=new URL("https://www.spanishdb.com/browse/"+region+"/"+type);
     if(page>1) url.searchParams.set("page",String(page));
+    const beforePage=entries.length;
     const response=await fetch(url,{headers:{accept:"text/html","user-agent":"Mozilla/5.0 Eclipse metadata checker"},signal:AbortSignal.timeout(6000),cf:{cacheEverything:true,cacheTtl:21600}});
     if(!response.ok) throw new Error("SpanishDB HTTP "+response.status);
     const html=await response.text();
@@ -31,7 +32,7 @@ async function loadSpanishDbCatalogue(media,dialect){
       entries.push({slug,path:link[1],dialect});
     }
     // Stop when the site no longer returns catalogue rows.
-    if(!entries.length||!rowPattern.lastIndex) break;
+    if(entries.length===beforePage) break;
   }
   const unique=[...new Map(entries.map(x=>[x.path,x])).values()];
   spanishCatalogueCache.set(key,{entries:unique,expires:Date.now()+SPANISH_AUDIO_TTL});
