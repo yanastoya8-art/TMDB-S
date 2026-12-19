@@ -39,7 +39,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   const second=await scanPart(10,10);
   return {...first,results:[...(first.results||[]),...(second.results||[])]};
 }
-const CACHE_VERSION = "catalogue-v16-seriesyonkis-static-snapshots";
+const CACHE_VERSION = "catalogue-v17-eclipse-year-selection";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -161,6 +161,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const p=new URLSearchParams({include_adult:"false",include_video:"false",page:String(page),sort_by:normalizedSort});
   const yearFrom=num(q.get("yearFrom")) ?? 1994;
   const yearTo=num(q.get("yearTo"));
+  // Multi-select year preferences are evaluated against each TMDB result before
+  // it enters the logical page, so pagination continues scanning until the page
+  // is filled with titles from the selected years only.
+  const includeYears=csv(q.get("includeYears")).map(Number).filter(Number.isInteger);
+  const excludeYears=new Set(csv(q.get("excludeYears")).map(Number).filter(Number.isInteger));
   if(yearFrom!==undefined) p.set(media==="movie"?"primary_release_date.gte":"first_air_date.gte",String(yearFrom)+"-01-01");
   if(yearTo!==undefined) p.set(media==="movie"?"primary_release_date.lte":"first_air_date.lte",String(yearTo)+"-12-31");
   const minRating=upcoming?undefined:num(q.get("minRating")) ?? 6;
@@ -289,7 +294,17 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       if(!firstData) firstData={results:[],total_pages:Number(shard.total_pages||1),total_results:0};
       entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_COUNTRY,Math.max(1,Number(shard.total_pages||1)));
       entry.cursor.totalResults=Number(shard.total_results||0);
-      if(Array.isArray(shard.results)) eligible.push(...shard.results);
+      if(Array.isArray(shard.results)) {
+        const dateField=media==="movie"?"release_date":"first_air_date";
+        const selected=shard.results.filter((item:any)=>{
+          const year=Number(String(item?.[dateField]||"").slice(0,4));
+          if(!Number.isInteger(year)||year<=0) return false;
+          if(includeYears.length && !includeYears.includes(year)) return false;
+          if(excludeYears.has(year)) return false;
+          return true;
+        });
+        eligible.push(...selected);
+      }
       entry.cursor.page=Math.max(entry.cursor.page,entry.page+1);
       shardsScanned++;
     }
