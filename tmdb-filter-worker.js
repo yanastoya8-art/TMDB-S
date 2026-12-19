@@ -58,6 +58,36 @@ async function hasSpanishDub(media,item){
     return false;
   }
 }
+const detailsCache=new Map();
+async function tmdbDetails(media,id,env){
+  const cacheKey=media+":"+String(id);
+  const cached=detailsCache.get(cacheKey);
+  if(cached&&cached.expires>Date.now()) return cached.value;
+  const append=media==="tv"?"content_ratings,keywords":"release_dates,keywords";
+  const url=new URL("https://api.themoviedb.org/3/"+media+"/"+encodeURIComponent(String(id)));
+  url.searchParams.set("api_key",env.TMDB_API_KEY);
+  url.searchParams.set("append_to_response",append);
+  let lastError;
+  for(let attempt=0;attempt<4;attempt++){
+    try{
+      const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000)});
+      const text=await response.text();
+      if(!response.ok){
+        lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
+        if(response.status!==429&&response.status<500) throw lastError;
+      }else{
+        const details=JSON.parse(text);
+        detailsCache.set(cacheKey,{value:details,expires:Date.now()+CACHE_TTL});
+        return details;
+      }
+    }catch(error){
+      lastError=error instanceof Error?error:new Error(String(error));
+      if(lastError.message.startsWith("TMDB details HTTP ")&&!/HTTP (429|5\\d\\d):/.test(lastError.message)) throw lastError;
+    }
+    if(attempt<3) await new Promise(resolve=>setTimeout(resolve,400*Math.pow(2,attempt)));
+  }
+  throw lastError||new Error("TMDB details request failed");
+}
 function official(details){
   return (details.production_companies||[]).some(c=>{
     const name=String(c?.name||"").trim().toLowerCase(),id=Number(c?.id);
