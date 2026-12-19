@@ -392,10 +392,19 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   } else {
     sortItems(orderedEligible);
   }
+  // Raw TMDB totals include titles rejected by Eclipse filters, so they cannot
+  // be used as the client's continuation signal. Report only pages that can
+  // actually be served from eligible results, or indicate one more page while
+  // an upstream country cursor still has unscanned source pages.
+  const hasMoreEligible = orderedEligible.length > logicalPage*30;
+  const hasUnscannedSource = cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
+  const hasMore = hasMoreEligible || hasUnscannedSource;
+  const eligibleTotalPages = Math.max(1,Math.ceil(orderedEligible.length/30));
   const data={...firstPage,results:orderedEligible.slice((logicalPage-1)*30,logicalPage*30),
-    total_pages:Math.max(1,Math.ceil(totalRawResults/30)),total_results:totalRawResults};
+    total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
+    total_results:orderedEligible.length};
   let results=data.results.slice(0,30);
-  const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+  const result={...data,results,page:logicalPage,per_page:30,has_more:hasMore,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   const nextScanSeed={eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned};
