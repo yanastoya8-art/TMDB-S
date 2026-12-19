@@ -55,7 +55,7 @@ async function hasSpanishDub(media,item,env){
       Array.isArray(item.alternative_titles?.titles)?item.alternative_titles.titles:[];
     const names=[item.title,item.name,item.original_title,item.original_name,
       ...translations.map(t=>t.data?.title||t.data?.name),
-      ...alternativeTitles.map(t=>t.title||t.name||t.iso_3166_1)]
+      ...alternativeTitles.map(t=>t.title||t.name)]
       .filter(Boolean).map(normalizeTitle).filter(Boolean);
     const nameSet=new Set(names);
     const date=String(item.release_date||item.first_air_date||"").slice(0,4);
