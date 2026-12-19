@@ -25,31 +25,23 @@ curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&lang
 Genre include is deliberately OR-based: a title may match any selected include genre. The browser tester accepts genre words and the Worker maps them to TMDB IDs. Language and country are separate dimensions: language uses `original_language` (defaults to English or Spanish); country uses production origin. Production eligibility is fail-closed: a title must have a TMDB details record containing at least one production company with a non-empty name and valid numeric company ID; missing provenance and company labels explicitly indicating unknown, unofficial, or fan-made production are rejected.
 
 
-### Spanish-audio eligibility via Movie of the Night
+### Spanish-dub eligibility via SpanishDB (no API key)
 
-TMDB-S uses the Movie of the Night Streaming Availability API as its Spanish
-audio metadata source for **both movies and TV series**. It looks up each title
-by its exact TMDB ID (`movie/{id}` or `tv/{id}`), not by fuzzy title matching.
+TMDB-S checks the public SpanishDB catalogues for both movies and TV series:
 
-- Only the API's `streamingOptions[].audios[]` entries count. Subtitle
-  metadata is never treated as dubbing.
-- Spanish is detected by the ISO 639-2 audio language code `spa` (with
-  `es` accepted defensively). For TV, TMDB-S requests season-level data and
-  accepts a show when its show or at least one season has a Spanish audio
-  track.
-- The check is used only for the existing Spanish-dub exception: it does not
-  replace TMDB's year, rating, age certification, runtime, genre, production,
-  country, anime-separation, or ordering filters.
-- Positive matches are cached for 12 hours, negative matches for one hour,
-  and temporary API failures for one minute. If the API key is absent or the
-  provider is unavailable, the Spanish-dub exception fails closed; native
-  English/Spanish titles continue to work.
+- Latin American Spanish: `https://www.spanishdb.com/browse/latin-america/`
+- Spain Spanish: `https://www.spanishdb.com/browse/spain/`
 
-**Required secret:** add `MOVIE_OF_THE_NIGHT_API_KEY` to the GitHub repository
-Actions secrets. The deployment workflow copies it into the Cloudflare filter
-Worker as a Worker secret when it is configured. Get an API key from
-[Movie of the Night Developers](https://developers.movieofthenight.com/).
-No browser relay, RepelisHD access, TinyFish, or always-on server is needed.
+Only entries explicitly marked **Dubbed audio** qualify. Entries marked
+Original audio and subtitle-only information do not count as a dub. A match
+against TMDB candidates uses normalized title/name text. Positive catalogue
+matches are cached for six hours and negative matches for one hour.
+
+SpanishDB is a public website; no account, API key, TinyFish, browser relay,
+or separate server is required. Its catalogue is curated and smaller than a
+comprehensive streaming metadata database, so unmatched titles are not
+verified as Spanish-dubbed. Native English/Spanish titles continue through
+the normal language filter.
 
 ### Browser filter tester
 
