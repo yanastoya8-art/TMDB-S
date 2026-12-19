@@ -270,6 +270,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     return CACHE_VERSION+":"+path+"?"+canonicalQuery(previousParams)+"&local="+canonicalQuery(previousLocal);
   })();
   const loadCurrentScanSeed=async()=>{
+    // Prefer the newest isolate-local cursor before reading KV. KV is
+    // eventually consistent: a read immediately after put() can return an
+    // older page seed and make every partial-page retry rescan the same work.
+    const local=scanSeeds.get(cacheKey);
+    if(local) return local;
     if(!env?.SCAN_STATE) return undefined;
     try{
       const stored=await env.SCAN_STATE.get("scan-page:"+scanIdentityKey+":"+String(logicalPage));
@@ -279,14 +284,17 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   };
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
+    // The local cursor is the freshest read-your-writes source in this isolate.
+    // Do not let an eventually-consistent KV read overwrite it with an older
+    // snapshot when the user advances to the next logical page.
+    const local=scanSeeds.get(previousCacheKey);
+    if(local) return local;
     if(env?.SCAN_STATE){
       try{
         const stable=await env.SCAN_STATE.get("scan-page:"+scanIdentityKey+":"+String(page-1));
         if(stable){const value=JSON.parse(stable);rememberScanSeed(previousCacheKey,value);return value;}
       }catch{/* Fall back to the legacy cache key below. */}
     }
-    const local=scanSeeds.get(previousCacheKey);
-    if(local) return local;
     // KV replication can lag a page-N-1 write. Retry both durable and
     // same-POP cache reads before falling back to an incomplete cold scan.
     for(let attempt=0;attempt<5;attempt++){
