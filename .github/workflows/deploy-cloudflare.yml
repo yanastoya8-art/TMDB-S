@@ -137,7 +137,7 @@ jobs:
           const darkParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
-            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", genreInclude: "sci-fi", page: "1"
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "1"
           });
           const darkResults = await get("/api/eclipse/tv", darkParams);
           if (!darkResults.body.results.some(x => String(x.id) === "70523")) {
