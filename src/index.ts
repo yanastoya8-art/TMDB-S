@@ -74,7 +74,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v61-global-rating-stream";
+const CACHE_VERSION = "catalogue-v62-rebuild-published-page-ids";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -578,7 +578,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // not-yet-published candidate after each scan wave, so newly discovered
   // country shards cannot make later pages violate the selected sort order.
   const publishedIds=new Set<string>(Array.isArray(seed?.publishedIds)?seed.publishedIds.map(String):[]);
-  if(!Array.isArray(seed?.publishedIds)&&logicalPage>1){
+  if(logicalPage>1){
+    // Treat the cumulative sorted candidate set as the authoritative fallback
+    // for prior-page publication. A prefetch or partially resumed cursor can
+    // carry an empty/stale publishedIds array even though its eligible set
+    // already contains the earlier page's titles.
     sortItems(uniqueEligible);
     for(const item of uniqueEligible.slice(0,(logicalPage-1)*30)) publishedIds.add(String(item.id));
   }
