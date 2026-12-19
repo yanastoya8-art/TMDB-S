@@ -244,7 +244,7 @@ export default {
     if(url.pathname==="/scan-page"||url.pathname==="/scan-pages") {
       const requested=Array.isArray(body.pages)?body.pages:[body.page];
       const pages=requested.map(value=>Math.max(1,Math.min(500,Number(value)||1)));
-      if(!pages.length||pages.length>2)return Response.json({error:"Scan batches must contain 1-2 pages."},{status:400});
+      if(!pages.length||pages.length>1)return Response.json({error:"Scan batches must contain exactly one page."},{status:400});
       const pageResults=[];
       for(const page of pages) {
         const params=new URLSearchParams(String(body.params||""));
