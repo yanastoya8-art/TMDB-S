@@ -13,25 +13,33 @@ const edgeCache = (globalThis as any).caches?.default;
 // Service-binding shard requests can be queued behind Cloudflare's per-invocation
 // outgoing-connection limit. Retry transient upstream and service-binding failures.
 async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
-  let lastError:Error|undefined;
-  for(let attempt=0;attempt<4;attempt++) {
-    try {
-      const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
-        method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify(payload),signal:AbortSignal.timeout(20_000)
-      }));
-      if(response.ok) return await response.json();
-      const detail=(await response.text()).slice(0,240);
-      lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
-      if(response.status!==429 && response.status!==500 && response.status!==502 && response.status!==503 && response.status!==504) throw lastError;
-    } catch(error) {
-      lastError=error instanceof Error?error:new Error(String(error));
+  const scanPart=async(offset:number,limit:number):Promise<any>=>{
+    let lastError:Error|undefined;
+    for(let attempt=0;attempt<4;attempt++) {
+      try {
+        const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
+          method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({...payload,offset,limit}),signal:AbortSignal.timeout(20_000)
+        }));
+        if(response.ok) return await response.json();
+        const detail=(await response.text()).slice(0,240);
+        lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
+        if(response.status!==429 && response.status!==500 && response.status!==502 && response.status!==503 && response.status!==504) throw lastError;
+      } catch(error) {
+        lastError=error instanceof Error?error:new Error(String(error));
+      }
+      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));
     }
-    if(attempt<3) await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));
-  }
-  throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
+    throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
+  };
+  // Split each 20-title TMDB page across two filter-worker invocations.
+  // Each invocation can then stay below Cloudflare's per-invocation subrequest cap,
+  // including when it has to load the SeriesYonkis catalogue or TV runtimes.
+  const first=await scanPart(0,10);
+  const second=await scanPart(10,10);
+  return {...first,results:[...(first.results||[]),...(second.results||[])]};
 }
-const CACHE_VERSION = "catalogue-v14-seriesyonkis-stable-pagination";
+const CACHE_VERSION = "catalogue-v15-seriesyonkis-split-shards";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
