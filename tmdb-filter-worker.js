@@ -43,22 +43,23 @@ function repelisIdsFromHtml(html,media){
   }
   return ids;
 }
-async function tinyFetchRepelis(urls,env,includeLinks=false){
-  if(!env.TINYFISH_API_KEY) throw new Error("TINYFISH_API_KEY secret is missing; RepelisHD browser relay is not configured.");
-  const response=await fetch("https://api.fetch.tinyfish.ai",{
+async function fetchRepelisViaRelay(urls,env,includeLinks=false){
+  const relayBase=String(env.REPELIS_RELAY_URL||"").trim();
+  if(!relayBase) throw new Error("REPELIS_RELAY_URL is not configured.");
+  const response=await fetch(new URL("/fetch",relayBase),{
     method:"POST",
-    headers:{"content-type":"application/json","x-api-key":env.TINYFISH_API_KEY,accept:"application/json"},
-    body:JSON.stringify({urls,format:"html",ttl:0,...(includeLinks?{links:true}:{})}),
-    signal:AbortSignal.timeout(25000)
+    headers:{"content-type":"application/json",accept:"application/json"},
+    body:JSON.stringify({urls,format:"html",links:includeLinks}),
+    signal:AbortSignal.timeout(35000)
   });
   if(!response.ok){
     if(response.status===429||response.status>=500) repelisBlockedUntil=Date.now()+60*1000;
-    throw new Error("TinyFetch relay HTTP "+response.status);
+    throw new Error("Self-hosted RepelisHD relay HTTP "+response.status);
   }
   const payload=await response.json();
   const results=Array.isArray(payload.results)?payload.results:[];
   const errors=Array.isArray(payload.errors)?payload.errors:[];
-  if(errors.length) throw new Error("TinyFetch could not read RepelisHD: "+String(errors[0].error||"unknown fetch error"));
+  if(errors.length) throw new Error("RepelisHD browser relay failed: "+String(errors[0].error||"unknown fetch error"));
   return results.map(result=>({url:String(result.url||""),html:String(result.text||"")+(includeLinks?" "+(result.links||[]).map(link=>'href="'+String(link)+'"').join(" "):"")}));
 }
 async function fetchRepelisCataloguePages(audio,firstPage,pages,env){
@@ -66,14 +67,14 @@ async function fetchRepelisCataloguePages(audio,firstPage,pages,env){
   for(let page=firstPage;page<=pages;page++){
     urls.push("https://www1.repelishd.ws/explorar?t=tv&ver="+audio+"&sort=valoracion&page="+page);
   }
-  return tinyFetchRepelis(urls,env);
+  return fetchRepelisViaRelay(urls,env);
 }
 async function loadRepelisTvIndex(env){
   if(repelisTvIndexCache&&repelisTvIndexCache.expires>Date.now()) return repelisTvIndexCache.ids;
   if(repelisTvIndexPromise) return repelisTvIndexPromise;
   repelisTvIndexPromise=(async()=>{
     try{
-      const first=await tinyFetchRepelis([
+      const first=await fetchRepelisViaRelay([
         "https://www1.repelishd.ws/explorar?t=tv&ver=latino&sort=valoracion&page=1",
         "https://www1.repelishd.ws/explorar?t=tv&ver=castellano&sort=valoracion&page=1"
       ],env,true);
@@ -89,7 +90,7 @@ async function loadRepelisTvIndex(env){
       for(let page=2;page<=latinoPages;page++) extra.push("https://www1.repelishd.ws/explorar?t=tv&ver=latino&sort=valoracion&page="+page);
       for(let page=2;page<=castellanoPages;page++) extra.push("https://www1.repelishd.ws/explorar?t=tv&ver=castellano&sort=valoracion&page="+page);
       for(let offset=0;offset<extra.length;offset+=10){
-        const batch=await tinyFetchRepelis(extra.slice(offset,offset+10),env,true);
+        const batch=await fetchRepelisViaRelay(extra.slice(offset,offset+10),env,true);
         for(const page of batch) for(const id of repelisIdsFromHtml(page.html,"tv")) ids.add(id);
       }
       if(!ids.size) throw new Error("RepelisHD TV catalogue returned no title IDs");
@@ -128,7 +129,7 @@ async function hasRepelisSpanishDub(media,item,env){
       }
     }
     const route=media==="tv"?"ver-serie":"ver-pelicula";
-    const pages=await tinyFetchRepelis([
+    const pages=await fetchRepelisViaRelay([
       "https://www1.repelishd.ws/"+route+"/"+encodeURIComponent(String(item.id))
     ],env);
     const available=pages.length>0&&repelisHasSpanishAudio(pages[0].html);
