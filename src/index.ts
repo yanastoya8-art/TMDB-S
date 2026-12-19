@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v40-bounded-year-scan";
+const CACHE_VERSION = "catalogue-v41-prefetch-hoisted";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -293,8 +293,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       }catch{/* fall through and perform the request normally */}
     }
   }
-  const prefetchNext=(scanSeed?:any)=>{
-    if(!ctx || page>=500 || q.get("_prefetch")==="1" || initialSortField!==dateSortField) return;
+  function prefetchNext(scanSeed?:any){
+    if(!ctx || page>=500 || q.get("_prefetch")==="1" || normalizedSort.split(".")[0]!==dateSortField) return;
     const nextUrl=new URL(requestUrl.toString());
     nextUrl.searchParams.set("page",String(page+1));
     nextUrl.searchParams.set("_prefetch","1");
@@ -312,7 +312,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     ctx.waitUntil(pending.finally(()=>{
       if(inFlightPrefetch.get(nextCacheKey)===pending) inFlightPrefetch.delete(nextCacheKey);
     }));
-  };
+  }
   if(cached && cached.expires>Date.now()) {
     prefetchNext(await loadScanSeed());
     return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
