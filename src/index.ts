@@ -227,6 +227,19 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const cacheKey=CACHE_VERSION+":"+path+"?"+p.toString()+"&local="+cacheQuery.toString();
   const edgeCacheUrl=new URL("/__eclipse_cache",requestUrl.origin);
   edgeCacheUrl.searchParams.set("key",cacheKey);
+  const edgeSeedCacheUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
+  edgeSeedCacheUrl.searchParams.set("key",cacheKey);
+  const loadScanSeed=async()=>{
+    const local=scanSeeds.get(cacheKey);
+    if(local) return local;
+    if(edgeCache){
+      try{
+        const stored=await edgeCache.match(new Request(edgeSeedCacheUrl.toString()));
+        if(stored){const seed=await stored.json();rememberScanSeed(cacheKey,seed);return seed;}
+      }catch{/* seed cache is an optimization; a cold scan remains correct */}
+    }
+    return undefined;
+  };
   const edgeCacheRequest=new Request(edgeCacheUrl.toString());
   const cached=cache.get(cacheKey);
   if(!prefetchExecution){
@@ -260,7 +273,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }));
   };
   if(cached && cached.expires>Date.now()) {
-    prefetchNext(scanSeeds.get(cacheKey));
+    prefetchNext(await loadScanSeed());
     return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
   }
   if(edgeCache) {
@@ -269,7 +282,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       if(edgeHit) {
         const edgeBody=await edgeHit.text();
         cache.set(cacheKey,{body:edgeBody,status:edgeHit.status,expires:Date.now()+TTL});
-        prefetchNext(scanSeeds.get(cacheKey));
+        prefetchNext(await loadScanSeed());
         return new Response(edgeBody,{status:edgeHit.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"EDGE-HIT"}});
       }
     } catch { /* edge cache is an optimization; fall back to the Worker cache */ }
@@ -352,8 +365,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...data,results,page:logicalPage,per_page:30,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
-  rememberScanSeed(cacheKey,{eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned});
+  const nextScanSeed={eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned};
+  rememberScanSeed(cacheKey,nextScanSeed);
   if(edgeCache) {
+    const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=300"}})).catch(()=>{});
+    if(ctx) ctx.waitUntil(seedPut); else await seedPut;
     const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
       "Content-Type":"application/json","Cache-Control":"public, max-age=300"
     }})).catch(()=>{});
