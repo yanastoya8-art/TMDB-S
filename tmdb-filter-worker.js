@@ -5,6 +5,8 @@ const SPANISH_AUDIO_TTL=6*60*60*1000;
 const seriesYonkisCatalogueCache=new Map();
 const seriesYonkisCatalogueLoads=new Map();
 const SERIESYONKIS_TTL=12*60*60*1000;
+function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace(/_/g,"-").split("-")[0];}
 function seriesYonkisSitemapUrl(value){
   try{return new URL(value).hostname==="seriesyonkis.cx"?value:null;}catch{return null;}
 }
