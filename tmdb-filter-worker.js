@@ -151,7 +151,7 @@ export default {
       const discoverUrl=new URL("https://api.themoviedb.org/3/discover/"+media);
       discoverUrl.search=params;
       try {
-        const response=await fetch(discoverUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(4500)});
+        const response=await fetch(discoverUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12_000)});
         if(!response.ok)return Response.json({error:"TMDB discover HTTP "+response.status},{status:502});
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
