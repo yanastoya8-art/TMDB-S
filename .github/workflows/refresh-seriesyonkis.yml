@@ -39,4 +39,5 @@ jobs:
             exit 0
           fi
           git commit -m "Refresh SeriesYonkis catalogue snapshots"
+          git pull --rebase origin main
           git push
