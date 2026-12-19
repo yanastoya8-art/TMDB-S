@@ -54,3 +54,8 @@ anime keywords. Japanese, Chinese, and Korean animation is routed out of the
 ordinary TV results; Western animation remains eligible when it passes the
 normal content filters. RepelisHD TV catalogue IDs are matched directly to TMDB IDs; the title-page
 fallback uses the same exact ID mapping.
+
+
+## SeriesYonkis catalogue snapshots
+
+The filter Worker no longer crawls the SeriesYonkis sitemap index or its many child sitemaps during a browse request. A scheduled GitHub Actions job builds compact TV and movie JSON snapshots once per day and stores them under `public/seriesyonkis/`. The Cloudflare filter Worker reads those prebuilt files through its static-assets binding, matching the MyDubList-S pattern of loading local catalogue assets. This keeps sitemap fan-out out of the request path and avoids exhausting the Workers subrequest budget. The snapshot refresh workflow can also be run manually from GitHub Actions.
