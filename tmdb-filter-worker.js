@@ -169,6 +169,20 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type"}});
+    if(request.method==="GET"&&url.pathname==="/spanishdb-health"){
+      try{
+        const [tvLatino,tvCastellano,movieLatino,movieCastellano,dark,gladiator]=await Promise.all([
+          loadSpanishDbCatalogue("tv","latino"),
+          loadSpanishDbCatalogue("tv","castellano"),
+          loadSpanishDbCatalogue("movie","latino"),
+          loadSpanishDbCatalogue("movie","castellano"),
+          hasSpanishDub("tv",{id:70523,name:"Dark",original_name:"Dark"}),
+          hasSpanishDub("movie",{id:98,title:"Gladiator",original_title:"Gladiator"})
+        ]);
+        return Response.json({ok:true,counts:{tvLatino:tvLatino.length,tvCastellano:tvCastellano.length,movieLatino:movieLatino.length,movieCastellano:movieCastellano.length},knownMatches:{darkTv:dark,gladiatorMovie:gladiator}});
+      }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"SpanishDB check failed"},{status:502});}
+    }
+
     if(request.method!=="POST") return Response.json({error:"Method not allowed"},{status:405});
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
