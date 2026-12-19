@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v42-prioritized-date-year-cursors";
+const CACHE_VERSION = "catalogue-v43-tv-only-country-allowlist";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -431,7 +431,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
       const data=await scanShard(env!,{media,country:job.cursor.country,year:job.cursor.year,params:p.toString(),
-        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming},job.pages);
+        countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming},job.pages);
       return {cursor:job.cursor,pages:job.pages,data};
     }));
     for(const entry of wave) {
@@ -485,7 +485,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
-    tmdbPagesScanned:shardsScanned,countriesScanned:countryInclude,
+    tmdbPagesScanned:shardsScanned,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
