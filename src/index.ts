@@ -170,7 +170,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   if(yearTo!==undefined) p.set(media==="movie"?"primary_release_date.lte":"first_air_date.lte",String(yearTo)+"-12-31");
   const minRating=upcoming?undefined:num(q.get("minRating")) ?? 6;
   if(minRating!==undefined) p.set("vote_average.gte",String(minRating));
-  const minVotes=num(q.get("minVotes")); if(minVotes!==undefined) p.set("vote_count.gte",String(minVotes));
+  const minVotes=upcoming?undefined:num(q.get("minVotes")); if(minVotes!==undefined) p.set("vote_count.gte",String(minVotes));
   const minRuntime=num(q.get("minRuntime")) ?? 20;
   // TV Discover does not support with_runtime.gte; enforce TV runtime from details.
   if(media==="movie") p.set("with_runtime.gte",String(minRuntime));
