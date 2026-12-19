@@ -202,25 +202,16 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const needsSpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     // Reject candidates using Discover's cheap fields before any detail
     // subrequest. This is the same metadata-first pattern used by MyDubList-S.
-    if(!ignoreLanguage&&!nativeAllowedFromItem&&!spanishAllowed) return {id:String(item.id),eligible:false};
-    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAllowed) return {id:String(item.id),eligible:false};
-    if((countryExclude||[]).some(code=>itemCountries.includes(String(code).toUpperCase()))) return {id:String(item.id),eligible:false};
+    if(!ignoreLanguage&&!nativeAllowedFromItem&&!spanishAllowed) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
+    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAllowed) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
+    if((countryExclude||[]).some(code=>itemCountries.includes(String(code).toUpperCase()))) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
+    // Load TMDB's complete translation list before deciding a SeriesYonkis
+    // miss. Discover items can carry an empty/partial translations property;
+    // checking them first could cache a false negative and hide a valid Spanish
+    // title alias on this page or any later resumed page.
+    const details=await tmdbDetails(media,item.id,env);
     let spanishAudio=false;
     if(needsSpanishAudio) {
-      spanishAudio=await hasSpanishDub(media,item,env);
-      if(!spanishAudio&&!nativeAllowedFromItem) {
-        // Translation aliases are the only reason to pay for a detail lookup
-        // for an otherwise foreign-language candidate.
-      } else if(!spanishAudio&&media==="tv"&&!itemInPreferredCountry) {
-        // Keep checking translations for out-of-region Spanish-dub candidates.
-      }
-    }
-    if(needsSpanishAudio&&spanishAudio===false) {
-      // If the quick title check missed, details may expose translated titles.
-      // Continue only for candidates that could pass the language/country gate.
-    }
-    const details=await tmdbDetails(media,item.id,env);
-    if(needsSpanishAudio&&!spanishAudio) {
       spanishAudio=await hasSpanishDub(media,{...item,translations:details.translations},env);
     }
     const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
@@ -231,7 +222,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       return {id:String(item.id),eligible:false};
     }
     if(!nativeAllowedFromItem&&!spanishAudio) return {id:String(item.id),eligible:false};
-    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false};
+    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
@@ -251,13 +242,13 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating??13)&&selectedRating<=Number(maxAgeRating??99)&&!(hideAllAges&&selectedRating===0);
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
-    if(!otherwiseEligible) return {id:String(item.id),eligible:false};
+    if(!otherwiseEligible) return {id:String(item.id),eligible:false,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
     // Runtime fallback is the most expensive metadata check. Fetch a main-season
     // episode only after every other eligibility rule has passed.
     const runtimeValues=media==="tv"?await tvEpisodeRuntimeValues(item.id,details,env):[details.runtime];
     const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime??20));
-    return {id:String(item.id),eligible:runtimeAllowed};
-  }catch{return {id:String(item.id),eligible:false};}
+    return {id:String(item.id),eligible:runtimeAllowed,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
+  }catch{return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};}
 }
 function obviouslyAnime(item,media){
   if(media!=="tv") return false;
@@ -344,6 +335,8 @@ export default {
           results.push(...batch);
         }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
+        const seriesYonkisChecks=results.filter(v=>v.seriesYonkisChecked).length;
+        const seriesYonkisMatches=results.filter(v=>v.seriesYonkisMatched).length;
         const sortField=String(params.get("sort_by")||"popularity.desc").split(".")[0];
         const boundaryField=sortField==="primary_release_date"?"release_date":sortField;
         // Be conservative at page boundaries. TMDB can return equal-sort
@@ -360,7 +353,7 @@ export default {
               :(comparison>0?value:best);
           })
           :null;
-        pageResults.push({page,total_pages:data.total_pages,total_results:data.total_results,sortBoundary,
+        pageResults.push({page,total_pages:data.total_pages,total_results:data.total_results,sortBoundary,seriesYonkisChecks,seriesYonkisMatches,
           results:batchItems.filter(item=>eligibleIds.has(String(item.id)))});
       }
       return Response.json({pages:pageResults},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
