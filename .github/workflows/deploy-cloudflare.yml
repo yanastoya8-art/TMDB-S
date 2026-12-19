@@ -47,10 +47,17 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          KV_ID="$(npx wrangler kv namespace list --json | jq -r '.[] | select(.title == "TMDB_SCAN_STATE") | .id' | head -n1)"
+          AUTH_HEADER="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          LIST="$(curl -fsS -H "$AUTH_HEADER" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces")"
+          KV_ID="$(printf '%s' "$LIST" | jq -r '.result[]? | select(.title == "TMDB_SCAN_STATE") | .id' | head -n1)"
           if [ -z "$KV_ID" ]; then
-            CREATED="$(npx wrangler kv namespace create TMDB_SCAN_STATE --json)"
-            KV_ID="$(printf '%s' "$CREATED" | jq -r '.id // .result.id // empty')"
+            CREATED="$(curl -fsS -X POST -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+              --data '{"title":"TMDB_SCAN_STATE"}' \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces")"
+            if [ "$(printf '%s' "$CREATED" | jq -r '.success')" != "true" ]; then
+              echo "Cloudflare could not create TMDB_SCAN_STATE: $CREATED"; exit 1
+            fi
+            KV_ID="$(printf '%s' "$CREATED" | jq -r '.result.id // empty')"
           fi
           if [ -z "$KV_ID" ]; then echo "Could not create or find TMDB_SCAN_STATE KV namespace"; exit 1; fi
           cp wrangler.toml wrangler.deploy.toml
