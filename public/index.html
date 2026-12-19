@@ -34,10 +34,10 @@ small{color:#a7a9b5}.hint{font-size:12px;color:#9da1af;margin-top:6px}
 <label>Exclude genres<input id="genreExclude" placeholder="Documentary, News"><span class="hint">Enter genre names separated by commas.</span></label>
 <label>Original languages<input id="languageInclude" value="en,es"><span class="hint">ISO-639-1 codes; independent of country.</span></label>
 <label>Exclude languages<input id="languageExclude" placeholder="ja,fr"></label>
-<label>Production countries<input id="countryInclude" placeholder="US,GB,CA"><span class="hint">ISO-3166-1 codes; independent of language.</span></label>
+<label>Production countries<input id="countryInclude" value="US,GB,CA,AU,MX,ES,AR,CU"><span class="hint">ISO-3166-1 codes; independent of language.</span></label>
 <label>Exclude countries<input id="countryExclude" placeholder="XX"></label>
 <label>Certification country<input id="certificationCountry" value="US"></label>
-<label>Minimum certification<input id="certificationGte" placeholder="TV-14 / PG-13"></label>
+<label>Minimum age rating (years)<input id="minAgeRating" type="number" min="0" max="18" value="13"></label>
 <label>Exclude categories<input id="excludeCategories" value="documentary,news,reality,talk,musical"></label>
 <label class="check"><input id="upcoming" type="checkbox"> Upcoming titles</label>
 <label class="check"><input id="requireTrustedProduction" type="checkbox" checked disabled> Require known official production</label><span class="hint">Always enabled: titles without a valid TMDB production-company record are excluded.</span>
@@ -68,7 +68,7 @@ small{color:#a7a9b5}.hint{font-size:12px;color:#9da1af;margin-top:6px}
 <script>
 const $=id=>document.getElementById(id);
 let page=1,lastPage=1,loading=false;
-const fields=["media","sort","yearFrom","yearTo","minRating","minRuntime","genreInclude","genreExclude","languageInclude","languageExclude","countryInclude","countryExclude","certificationCountry","certificationGte","excludeCategories"];
+const fields=["media","sort","yearFrom","yearTo","minRating","minRuntime","genreInclude","genreExclude","languageInclude","languageExclude","countryInclude","countryExclude","certificationCountry","minAgeRating","excludeCategories"];
 function params(){const p=new URLSearchParams();for(const id of fields){const v=$(id).value.trim();if(v)p.set(id==="sort"?"sort_by":id,v)}if($("upcoming").checked)p.set("upcoming","1");p.set("page",String(page));return p}
 function titleOf(x){return x.title||x.name||"Untitled"}
 function yearOf(x){return (x.release_date||x.first_air_date||"").slice(0,4)||"Year unknown"}
