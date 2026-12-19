@@ -356,8 +356,8 @@ export default {
           ?boundaryValues.reduce((best,value)=>{
             const comparison=typeof best==="number"&&typeof value==="number"?value-best:String(value).localeCompare(String(best),undefined,{sensitivity:"base"});
             return sortDirectionForBoundary(params.get("sort_by"))==="desc"
-              ?(comparison>0?value:best)
-              :(comparison<0?value:best);
+              ?(comparison<0?value:best)
+              :(comparison>0?value:best);
           })
           :null;
         pageResults.push({page,total_pages:data.total_pages,total_results:data.total_results,sortBoundary,
