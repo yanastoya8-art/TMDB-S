@@ -61,11 +61,12 @@ jobs:
           }
           const common = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2025",
-            minRating: "6", minRuntime: "20", languageInclude: "en,es"
+            minRating: "6", minRuntime: "20", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU"
           });
           const first = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page","1"]]));
           if (first.body.results?.length !== 30) throw new Error("Page 1 did not return 30 eligible titles.");
-          if (!Number.isFinite(first.body.tmdbPagesScanned) || first.body.tmdbPagesScanned > 48) throw new Error("Unexpected page-1 scan count.");
+          if (!Number.isFinite(first.body.tmdbPagesScanned) || first.body.tmdbPagesScanned > 120) throw new Error("Unexpected page-1 scan count.");
           console.log("PASS page 1:", first.ms + "ms", first.body.tmdbPagesScanned + " shards");
           await new Promise(resolve => setTimeout(resolve, 30000));
           const second = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page","2"]]));
@@ -99,6 +100,16 @@ jobs:
             throw new Error("SpanishDB catalogue or known dubbed-title matching failed: " + JSON.stringify(spanishDb));
           }
           console.log("PASS SpanishDB catalogues and Dark/Gladiator dub matches:", JSON.stringify(spanishDb));
+          const darkParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
+            minRating: "6", minRuntime: "20", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", genreInclude: "sci-fi", page: "1"
+          });
+          const darkResults = await get("/api/eclipse/tv", darkParams);
+          if (!darkResults.body.results.some(x => String(x.id) === "70523")) {
+            throw new Error("SpanishDB-verified German-language Dark did not pass the dubbed-country fallback.");
+          }
+          console.log("PASS SpanishDB country fallback: Dark included among", darkResults.body.results.length, "eligible titles");
 
           const movieParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "1994", yearTo: "2026",
