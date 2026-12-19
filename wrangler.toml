@@ -12,3 +12,11 @@ binding = "ASSETS"
 [[services]]
 binding = "TMDB_FILTER_SERVICE"
 service = "tmdb-filter-s"
+
+[[durable_objects.bindings]]
+name = "SCAN_STATE_DO"
+class_name = "ScanState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ScanState"]
