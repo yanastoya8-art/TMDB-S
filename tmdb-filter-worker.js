@@ -4,6 +4,7 @@ const spanishAudioCache=new Map();
 const SPANISH_AUDIO_TTL=6*60*60*1000;
 const spanishCatalogueCache=new Map();
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace(/_/g,"-").split("-")[0];}
 function titleSlug(v){return normalizeTitle(v).replace(/\s+/g,"-");}
 async function loadSpanishDbCatalogue(media,dialect){
   const key=media+":"+dialect,cached=spanishCatalogueCache.get(key);
