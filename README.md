@@ -13,7 +13,7 @@ Both discovery endpoints accept:
 - `languageInclude`, `languageExclude`: ISO-639-1 language codes. These are independent from production-country filters.
 - `countryInclude`, `countryExclude`: ISO-3166-1 country codes.
 - Production provenance is always checked against TMDB title details: titles must have at least one named production company with a valid TMDB company ID. Missing, unknown, and explicitly unofficial/fan-made company labels are rejected. No company IDs or allowlist need to be supplied by the client.
-- `certificationCountry` (defaults to US), `minAgeRating`, minimum certification floor (defaults to TV-14 for TV and PG-13 for movies), optional override `certificationGte`
+- `certificationCountry` (defaults to US), `minAgeRating` (defaults to 13), `maxAgeRating` (defaults to 99), and `hideAllAges` (optional strict exclusion). Age is evaluated from the selected certification country, then the title’s origin countries; unknown ratings are rejected.
 - `excludeCategories`: comma-separated names among `documentary,news,reality,talk,musical`
 - `upcoming=1`: skips language and vote-rating restrictions and prioritizes future release/air dates. Age certification and all other filters remain active.
 
