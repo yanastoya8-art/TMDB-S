@@ -129,16 +129,15 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const itemInPreferredCountry=!preferredCountries.length||itemCountries.some(c=>preferredCountries.includes(c));
     // Reject foreign-language / out-of-region candidates before fetching full
     // TMDB details when SpanishDB cannot verify the Spanish-dub exception.
-    const needsEarlySpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
-    const earlySpanishAudio=needsEarlySpanishAudio?await hasSpanishDub(media,item):false;
-    if(!nativeAllowedFromItem&&!earlySpanishAudio) return {id:String(item.id),eligible:false};
-    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!earlySpanishAudio) return {id:String(item.id),eligible:false};
+    const needsSpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     const details=await tmdbDetails(media,item.id,env);
+    const spanishAudio=needsSpanishAudio?await hasSpanishDub(media,{...item,translations:details.translations}):false;
+    if(!nativeAllowedFromItem&&!spanishAudio) return {id:String(item.id),eligible:false};
+    if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false};
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
-    const spanishAudio=earlySpanishAudio;
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
     const countryAllowed=!preferredCountries.length||originInPreferredCountry||spanishAudio;
     const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
