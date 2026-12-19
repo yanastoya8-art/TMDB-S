@@ -97,26 +97,15 @@ async function tmdbDetails(media,id,env){
   }
   throw lastError||new Error("TMDB details request failed");
 }
-const seasonRuntimeCache=new Map();
+// TMDB's TV details endpoint already exposes the episode_run_time array for
+// most series. Do not fan out to individual season endpoints during catalogue
+// scans: that doubles outbound requests and can exhaust the Workers subrequest
+// budget. Missing runtime metadata remains unknown and therefore ineligible
+// under Eclipse's strict minimum-runtime rule.
 async function tvEpisodeRuntimeValues(id,details,env){
-  const direct=Array.isArray(details.episode_run_time)?details.episode_run_time.map(Number).filter(x=>Number.isFinite(x)&&x>0):[];
-  if(direct.length) return direct;
-  const cached=seasonRuntimeCache.get(String(id));
-  if(cached&&cached.expires>Date.now()) return cached.values;
-  const season=(details.seasons||[]).find(s=>Number(s.season_number)>0&&Number(s.episode_count)>0);
-  if(!season){seasonRuntimeCache.set(String(id),{values:[],expires:Date.now()+CACHE_TTL});return [];}
-  const url=new URL("https://api.themoviedb.org/3/tv/"+encodeURIComponent(String(id))+"/season/"+encodeURIComponent(String(season.season_number)));
-  url.searchParams.set("api_key",env.TMDB_API_KEY);
-  let values=[];
-  try{
-    const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000),cf:{cacheEverything:true,cacheTtl:86400}});
-    if(response.ok){
-      const data=await response.json();
-      values=(data.episodes||[]).map(e=>Number(e.runtime)).filter(x=>Number.isFinite(x)&&x>0);
-    }
-  }catch{/* Unknown episode runtime remains ineligible under the strict minimum. */}
-  seasonRuntimeCache.set(String(id),{values,expires:Date.now()+CACHE_TTL});
-  return values;
+  return Array.isArray(details.episode_run_time)
+    ?details.episode_run_time.map(Number).filter(x=>Number.isFinite(x)&&x>0)
+    :[];
 }
 function official(details){
   return (details.production_companies||[]).some(c=>{
