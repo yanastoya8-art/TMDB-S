@@ -45,14 +45,21 @@ passes the Spanish-dub check if it has **either** Latino or Castellano audio:
   RepelisHD's verified ordering option is `sort=valoracion`; TMDB remains
   authoritative for the user's selected year/date ordering.
 
-**Current access limitation:** RepelisHD's Cloudflare edge returns HTTP 403
-(error 1106) to requests from the catalogue Workers. The live provider lookup
-therefore fails closed for titles that need a Spanish-dub exception until an
-approved fetch relay is configured. English- and Spanish-original titles still
-use the normal native-language rules. The deployment smoke test checks the
-`LAT` / `CAS` / `CAST` OR parser and explicitly skips live RepelisHD
-lookups while this access block remains. Successful lookups are cached for six
-hours; failed lookups and provider blocks are backed off for ten minutes.
+**Browser-backed retrieval:** direct Worker requests to RepelisHD are
+blocked by its Cloudflare edge (HTTP 403 / error 1106), so TMDB-S now retrieves
+RepelisHD pages through TinyFish TinyFetch
+(`https://api.fetch.tinyfish.ai`), which renders the pages in a browser and
+returns extracted content plus catalogue links. Add a GitHub Actions secret
+named `TINYFISH_API_KEY` (create a key at `https://agent.tinyfish.ai/api-keys`);
+the deploy workflow installs it as a secret on the filter Worker. No new
+catalogue database or maintenance importer is involved. If the secret is
+absent, native English/Spanish titles still work and titles needing the
+RepelisHD exception fail closed. TV catalogue pages are fetched in batches and
+their absolute links are mapped by exact TMDB ID; movie and fallback TV detail
+pages are checked by exact TMDB ID. Successful lookups are cached for six
+hours and negative/provider failures for ten minutes. TinyFetch has published
+Hobby-plan daily and per-minute request limits, so unusually heavy browsing can
+temporarily defer provider checks until its quota resets.
 
 ### Browser filter tester
 
