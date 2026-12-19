@@ -31,6 +31,7 @@ async function tmdbDetails(media,id,env){
   }
   throw lastError||new Error("TMDB detail request failed after retry");
 }
+let repelisBlockedUntil=0;
 let repelisTvIndexCache=null;
 let repelisTvIndexPromise=null;
 function repelisIdsFromHtml(html,media){
@@ -49,7 +50,7 @@ async function fetchRepelisCataloguePage(audio,page){
     signal:AbortSignal.timeout(8000),redirect:"follow",
     cf:{cacheEverything:true,cacheTtl:21600}
   });
-  if(!response.ok) throw new Error("RepelisHD catalogue HTTP "+response.status);
+  if(!response.ok){if(response.status===403) repelisBlockedUntil=Date.now()+10*60*1000;throw new Error("RepelisHD catalogue HTTP "+response.status);}
   const html=(await response.text()).slice(0,2_000_000);
   const pages=Number((html.match(/Página\s+\d+\s+de\s+(\d+)/i)||[])[1]||1);
   return {ids:repelisIdsFromHtml(html,"tv"),pages:Math.max(1,Math.min(12,pages))};
@@ -83,12 +84,14 @@ async function loadRepelisTvIndex(){
 }
 async function hasRepelisSpanishDub(media,item){
   const key=media+":"+String(item.id);
+  if(Date.now()<repelisBlockedUntil) return false;
   if(media==="tv"){
     try{
       const index=await loadRepelisTvIndex();
       if(index.has(String(item.id))) return true;
     }catch{/* use the exact title-page fallback below */}
   }
+  if(Date.now()<repelisBlockedUntil) return false;
   const cached=repelisCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
   // TV and movie detail routes use the matching TMDB ID. Either LAT
@@ -199,34 +202,6 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type"}});
-    if(request.method==="GET"&&url.pathname==="/debug-title"){
-      const media=url.searchParams.get("media")==="movie"?"movie":"tv";
-      const id=String(url.searchParams.get("id")||"");
-      if(!id||[...id].some(ch=>ch<"0"||ch>"9")) return Response.json({error:"Invalid ID"},{status:400});
-      try{
-        const details=await tmdbDetails(media,id,env);
-        const item={...details,genre_ids:(details.genres||[]).map(g=>g.id)};
-        const repelis=await hasRepelisSpanishDub(media,item);
-        const evaluation=await evaluate(item,media,env,[],[],["es"],[],"US",13,20,false);
-        const route=media==="tv"?"ver-serie":"ver-pelicula";
-        const direct=await fetch("https://www1.repelishd.ws/"+route+"/"+id,{
-          headers:{accept:"text/html,application/xhtml+xml","user-agent":"Mozilla/5.0 (compatible; EclipseCatalog/1.0)"},
-          signal:AbortSignal.timeout(8000),redirect:"follow"
-        });
-        const raw=(await direct.text()).slice(0,100000);
-        const plain=raw.replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]*>/g," ").replace(/\s+/g," ");
-        const languageBlock=(plain.match(/Idiomas\s*:\s*([^<]{0,80})/i)||[])[1]||"";
-        let indexSize=null,indexHas=null;
-        if(media==="tv"){
-          try{const index=await loadRepelisTvIndex();indexSize=index.size;indexHas=index.has(id);}catch{}
-        }
-        return Response.json({id,repelis,evaluation,directStatus:direct.status,directUrl:direct.url,
-          contentType:direct.headers.get("content-type"),htmlLength:raw.length,languageBlock,
-          htmlStart:raw.slice(0,500),indexSize,indexHas,official:official(details),anime:isAnime(item,details,media),
-          original_language:details.original_language,genres:details.genres,production_companies:details.production_companies,
-          runtime:details.runtime,episode_run_time:details.episode_run_time,release_date:details.release_date});
-      }catch(error){return Response.json({error:String(error)},{status:502});}
-    }
     if(request.method!=="POST") return Response.json({error:"Method not allowed"},{status:405});
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
