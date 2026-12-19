@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v45-single-invocation-page-fill";
+const CACHE_VERSION = "catalogue-v46-retrying-previous-page-cursor";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -261,19 +261,24 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(!previousCacheKey) return undefined;
     const local=scanSeeds.get(previousCacheKey);
     if(local) return local;
-    if(env?.SCAN_STATE){
-      try{
-        const stored=await env.SCAN_STATE.get("scan:"+previousCacheKey);
-        if(stored){const value=JSON.parse(stored);rememberScanSeed(previousCacheKey,value);return value;}
-      }catch{/* durable cursor cache is an optimization; a cold scan remains the safe fallback */}
-    }
-    if(edgeCache){
-      try{
-        const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
-        previousUrl.searchParams.set("key",previousCacheKey);
-        const stored=await edgeCache.match(new Request(previousUrl.toString()));
-        if(stored){const value=await stored.json();rememberScanSeed(previousCacheKey,value);return value;}
-      }catch{/* A cold scan remains the safe fallback if the cursor expired. */}
+    // KV replication can lag a page-N-1 write. Retry both durable and
+    // same-POP cache reads before falling back to an incomplete cold scan.
+    for(let attempt=0;attempt<5;attempt++){
+      if(env?.SCAN_STATE){
+        try{
+          const stored=await env.SCAN_STATE.get("scan:"+previousCacheKey);
+          if(stored){const value=JSON.parse(stored);rememberScanSeed(previousCacheKey,value);return value;}
+        }catch{/* Retry the edge cache and then the durable read. */}
+      }
+      if(edgeCache){
+        try{
+          const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
+          previousUrl.searchParams.set("key",previousCacheKey);
+          const stored=await edgeCache.match(new Request(previousUrl.toString()));
+          if(stored){const value=await stored.json();rememberScanSeed(previousCacheKey,value);return value;}
+        }catch{/* Retry while the previous page's cursor is propagating. */}
+      }
+      if(attempt<4) await new Promise(resolve=>setTimeout(resolve,250*Math.pow(2,attempt)));
     }
     return undefined;
   };
