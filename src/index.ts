@@ -46,7 +46,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   const [first,second]=await Promise.all([scanPart(0,10),scanPart(10,10)]);
   return {...first,results:[...(first.results||[]),...(second.results||[])]};
 }
-const CACHE_VERSION = "catalogue-v23-bounded-shard-retries";
+const CACHE_VERSION = "catalogue-v24-round-robin-country-pagination";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -329,6 +329,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // makes previousIds include the new shard results and breaks stable page boundaries.
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
+  // Rotate across country streams instead of repeatedly selecting the first
+  // three. Otherwise the global + first two country cursors can consume their
+  // entire catalogues before later selected countries are ever scanned.
+  let countryWaveOffset=Math.max(0,Number(seed?.countryWaveOffset||0));
   while(new Set(eligible.map(item=>String(item.id))).size<targetCount && cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
     const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
     if(!active.length) break;
@@ -336,7 +340,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     // country streams, scan one page per country to preserve balanced coverage.
     const jobs=active.length===1
       ?Array.from({length:Math.min(SHARD_WAVE_SIZE,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_COUNTRY)-active[0].page+1)},(_,i)=>({cursor:active[0],page:active[0].page+i}))
-      :active.slice(0,SHARD_WAVE_SIZE).map(cursor=>({cursor,page:cursor.page}));
+      :Array.from({length:Math.min(SHARD_WAVE_SIZE,active.length)},(_,i)=>{
+        const cursor=active[(countryWaveOffset+i)%active.length];
+        return {cursor,page:cursor.page};
+      });
+    if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
       const data=await scanShard(env!,{media,page:job.page,country:job.cursor.country,params:p.toString(),
         countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming,
@@ -407,7 +415,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...data,results,page:logicalPage,per_page:30,has_more:hasMore,tmdbPagesScanned:shardsScanned,countriesScanned:countries,filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
-  const nextScanSeed={eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned};
+  const nextScanSeed={eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
   if(edgeCache) {
     const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
@@ -420,7 +428,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
-  prefetchNext({eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned});
+  prefetchNext({eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
 }
 export default {
