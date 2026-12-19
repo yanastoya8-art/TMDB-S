@@ -74,7 +74,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v62-rebuild-published-page-ids";
+const CACHE_VERSION = "catalogue-v63-global-non-date-streams";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -441,12 +441,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SHARD_WAVE_SIZE=4; // Run the same bounded shard budget in fewer waves to reduce wall-clock latency.
-  // Rating order must be evaluated against one global TMDB stream. Splitting
-  // vote_average sorting into year shards makes page boundaries incomparable:
-  // a later page from an older year can contain a higher rating than the
-  // apparent cutoff from another year's first page. Keep the date range in the
-  // shared Discover query and apply include/exclude year preferences locally.
-  const scanYears:(number|null)[]=upcoming||initialSortField==="vote_average"?[null]:[...new Set(
+  // Every non-date sort must use one global TMDB stream. Splitting
+  // popularity, rating, vote-count, or title sorting into year shards changes
+  // the global order and can leave matching titles undiscovered or duplicate
+  // them across logical pages. Keep the requested date range in Discover and
+  // apply non-contiguous include/exclude year preferences locally. Date sorts
+  // retain year shards because their year boundaries provide safe cutoffs.
+  const scanYears:(number|null)[]=upcoming||initialSortField!==dateSortField?[null]:[...new Set(
     (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
   )].sort((a,b)=>(b as number)-(a as number));
