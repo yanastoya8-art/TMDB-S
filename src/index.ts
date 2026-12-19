@@ -74,7 +74,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v57-page-publication-snapshot";
+const CACHE_VERSION = "catalogue-v58-durable-only-cursors";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -275,7 +275,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const loadScanSeed=async()=>{
     const local=scanSeeds.get(cacheKey);
     if(local) return local;
-    if(env?.SCAN_STATE){
+    if(env?.SCAN_STATE && !env.SCAN_STATE_DO){
       try{
         const stored=await env.SCAN_STATE.get("scan:"+cacheKey);
         if(stored){const seed=JSON.parse(stored);rememberScanSeed(cacheKey,seed);return seed;}
@@ -317,7 +317,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(durable && seedProgress(durable)>seedProgress(best)) best=durable;
     const stableKey="scan-page:"+scanIdentityKey+":"+String(logicalPage);
     for(let attempt=0;attempt<5;attempt++){
-      if(env?.SCAN_STATE){
+      if(env?.SCAN_STATE && !env.SCAN_STATE_DO){
         for(const key of [stableKey,"scan:"+cacheKey]){
           try{
             const stored=await env.SCAN_STATE.get(key);
@@ -351,7 +351,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
     previousUrl.searchParams.set("key",previousCacheKey);
     for(let attempt=0;attempt<5;attempt++){
-      if(env?.SCAN_STATE){
+      if(env?.SCAN_STATE && !env.SCAN_STATE_DO){
         for(const key of [stableKey,"scan:"+previousCacheKey]){
           try{
             const stored=await env.SCAN_STATE.get(key);
@@ -609,7 +609,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Persist the authoritative cursor before returning; unlike KV, a Durable
   // Object read-after-write is strongly consistent from every Worker POP.
   await durableScanSeed(env,cacheKey,nextScanSeed);
-  if(env?.SCAN_STATE){
+  if(env?.SCAN_STATE && !env.SCAN_STATE_DO){
     const serializedSeed=JSON.stringify(nextScanSeed);
     await Promise.all([
       env.SCAN_STATE.put("scan:"+cacheKey,serializedSeed,{expirationTtl:86400}),
