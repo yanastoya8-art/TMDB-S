@@ -31,7 +31,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   }
   throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v8-episode-runtime-spanishdb";
+const CACHE_VERSION = "catalogue-v9-deep-pagination-spanishdb";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -256,7 +256,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  const MAX_TMDB_PAGES_PER_COUNTRY=48;
+  const MAX_TMDB_PAGES_PER_COUNTRY=120;
   const SHARD_WAVE_SIZE=4;
   const countries=countryInclude.length?["",...countryInclude]:[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
