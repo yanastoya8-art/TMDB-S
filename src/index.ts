@@ -285,7 +285,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       :active.slice(0,SHARD_WAVE_SIZE).map(cursor=>({cursor,page:cursor.page}));
     const wave=await Promise.all(jobs.map(async job=>{
       const data=await scanShard(env!,{media,page:job.page,country:job.cursor.country,params:p.toString(),
-        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,minRuntime,ignoreLanguage:upcoming,
+        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming,
         offset:0,limit:20});
       return {cursor:job.cursor,page:job.page,data};
     }));
