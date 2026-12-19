@@ -202,7 +202,7 @@ export function certificationAge(value){
     "0":0,"0+":0,"G":0,"U":0,"TP":0,"ATP":0,"APTA":0,"L":0,"LIVRE":0,
     "ALL":0,"ALLAGES":0,"EVERYONE":0,"TOUTPUBLIC":0,"TOUSPUBLICS":0,
     "TVY":0,"TVG":0,
-    "6":6,"6+":6,"7":7,"7+":7,"TVY7":7,"TVY7FV":7,"UA7+":7,"U/A7+":7,
+    "6":6,"6+":6,"7":7,"7+":7,"TVY7":7,"TVY7FV":7,"UA7+":7,"U/A7+":7,"C8":8,"C8+":8,
     "PG":8,
     "10":10,"10+":10,"TVPG":10,
     "12":12,"12+":12,"12A":12,"B":12,
@@ -211,7 +211,7 @@ export function certificationAge(value){
     "M":15,"15":15,"15+":15,"MA15+":15,"B15":15,
     "16":16,"16+":16,"UA16+":16,"U/A16+":16,
     "TVMA":17,"R":17,"17":17,"17+":17,
-    "18":18,"18+":18,"18A":18,"R18+":18,"NC17":18,"A":18,"C":18,"D":18
+    "18":18,"18+":18,"18A":18,"R18+":18,"NC17":18,"A":18,"D":18,"C":0
   };
   return Object.prototype.hasOwnProperty.call(ages,key)?ages[key]:null;
 }
@@ -224,6 +224,24 @@ export function passesCertificationFloor(entries,minAgeRating=13,maxAgeRating=99
   const minimum=Number.isFinite(minRaw)?minRaw:13;
   const maximum=Number.isFinite(maxRaw)?maxRaw:99;
   return ages.every(age=>age>=minimum&&age<=maximum&&!(hideAllAges&&age===0));
+}
+// Canadian TMDB certifications are authoritative. Use Spain only when TMDB
+// has no usable Canadian certification for this title. Never combine countries:
+// ratings are jurisdiction-specific and must not override the selected region.
+export function preferredCertificationEntries(media,details){
+  const primary="CA",fallback="ES";
+  const entriesFor=(country)=>{
+    if(media==="tv"){
+      return (details?.content_ratings?.results||[])
+        .filter(entry=>String(entry?.iso_3166_1||"").toUpperCase()===country)
+        .map(entry=>String(entry?.rating??"").trim()).filter(Boolean);
+    }
+    return (details?.release_dates?.results||[])
+      .filter(entry=>String(entry?.iso_3166_1||"").toUpperCase()===country)
+      .flatMap(entry=>(entry?.release_dates||[]).map(release=>String(release?.certification??"").trim()).filter(Boolean));
+  };
+  const canadian=entriesFor(primary);
+  return canadian.length?canadian:entriesFor(fallback);
 }
 async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating,hideAllAges,minRuntime,ignoreLanguage){
   try{
@@ -267,13 +285,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
     const countryAllowed=media!=="tv"||!!ignoreLanguage||!preferredCountries.length||originInPreferredCountry||spanishAudio;
-    const ratings=media==="tv"?(details.content_ratings?.results||[]):(details.release_dates?.results||[]);
-    // Evaluate every certification TMDB supplies, across every country.
-    // A title must not pass merely because its configured-country rating is
-    // 13+ when another country's published rating is below the user's floor.
-    const ratingEntries=media==="tv"
-      ?ratings.map(x=>x.rating)
-      :(ratings.flatMap(x=>(x.release_dates||[]).map(r=>r.certification)));
+    const ratingEntries=preferredCertificationEntries(media,details);
     const ageAllowed=passesCertificationFloor(ratingEntries,minAgeRating,maxAgeRating,hideAllAges);
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
