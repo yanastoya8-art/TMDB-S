@@ -148,7 +148,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
     const editorialKeywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
       .map(keyword=>String(keyword.name||"").toLowerCase());
-    if(/\\bpodcast\\b/.test(editorialText)||editorialKeywords.some(keyword=>keyword.includes("podcast"))) {
+    if(/\bpodcast\b/.test(editorialText)||editorialKeywords.some(keyword=>keyword.includes("podcast"))) {
       return {id:String(item.id),eligible:false};
     }
     const spanishAudio=needsSpanishAudio?await hasSpanishDub(media,{...item,translations:details.translations},env):false;
