@@ -4,6 +4,7 @@ const spanishAudioCache=new Map();
 const SPANISH_AUDIO_TTL=6*60*60*1000;
 const seriesYonkisCatalogueCache=new Map();
 const seriesYonkisCatalogueLoads=new Map();
+const seasonRuntimeCache=new Map();
 const seriesYonkisEdgeCache=globalThis.caches?.default;
 const SERIESYONKIS_TTL=12*60*60*1000;
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
@@ -97,15 +98,51 @@ async function tmdbDetails(media,id,env){
   }
   throw lastError||new Error("TMDB details request failed");
 }
-// TMDB's TV details endpoint already exposes the episode_run_time array for
-// most series. Do not fan out to individual season endpoints during catalogue
-// scans: that doubles outbound requests and can exhaust the Workers subrequest
-// budget. Missing runtime metadata remains unknown and therefore ineligible
-// under Eclipse's strict minimum-runtime rule.
+// Prefer TMDB's episode_run_time summary. If it is missing, inspect only
+// the first non-special season; this keeps runtime qualification accurate
+// without counting specials or adding season requests for rejected titles.
 async function tvEpisodeRuntimeValues(id,details,env){
-  return Array.isArray(details.episode_run_time)
+  const direct=Array.isArray(details.episode_run_time)
     ?details.episode_run_time.map(Number).filter(x=>Number.isFinite(x)&&x>0)
     :[];
+  if(direct.length) return direct;
+  const mainSeason=(details.seasons||[])
+    .filter(x=>Number(x.season_number)>0)
+    .sort((a,b)=>Number(a.season_number)-Number(b.season_number))[0];
+  if(!mainSeason||!env?.TMDB_API_KEY) return [];
+  const seasonNumber=Number(mainSeason.season_number);
+  const key=String(id)+":"+seasonNumber;
+  const cached=seasonRuntimeCache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.values;
+  const url=new URL("https://api.themoviedb.org/3/tv/"+encodeURIComponent(String(id))+"/season/"+seasonNumber);
+  url.searchParams.set("api_key",env.TMDB_API_KEY);
+  let lastError;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const response=await fetch(url,{
+        headers:{accept:"application/json"},
+        signal:AbortSignal.timeout(12000),
+        cf:{cacheEverything:true,cacheTtl:86400}
+      });
+      if(!response.ok){
+        lastError=new Error("TMDB season runtime HTTP "+response.status);
+        if(response.status!==429&&response.status<500) break;
+        if(attempt<2) await new Promise(resolve=>setTimeout(resolve,750*Math.pow(2,attempt)));
+        continue;
+      }
+      const data=await response.json();
+      const values=(data.episodes||[])
+        .filter(ep=>Number(ep.season_number??seasonNumber)===seasonNumber)
+        .map(ep=>Number(ep.runtime))
+        .filter(x=>Number.isFinite(x)&&x>0);
+      seasonRuntimeCache.set(key,{values,expires:Date.now()+CACHE_TTL});
+      return values;
+    }catch(error){
+      lastError=error instanceof Error?error:new Error(String(error));
+      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,750*Math.pow(2,attempt)));
+    }
+  }
+  return [];
 }
 function official(details){
   return (details.production_companies||[]).some(c=>{
