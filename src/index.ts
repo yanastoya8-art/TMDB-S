@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v38-runtime-and-upcoming-filters";
+const CACHE_VERSION = "catalogue-v39-year-partitioned-catalogue";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -161,7 +161,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   else normalizedSort=normalizedSort.replace(/^first_air_date\./, "primary_release_date.");
   const p=new URLSearchParams({include_adult:"false",include_video:"false",page:String(page),sort_by:normalizedSort});
   const yearFrom=num(q.get("yearFrom")) ?? 1994;
-  const yearTo=num(q.get("yearTo"));
+  const currentYear=new Date().getUTCFullYear();
+  const yearTo=num(q.get("yearTo")) ?? (upcoming?undefined:currentYear);
   // Multi-select year preferences are evaluated against each TMDB result before
   // it enters the logical page, so pagination continues scanning until the page
   // is filled with titles from the selected years only.
@@ -329,10 +330,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const targetCount=logicalPage*30;
   const MAX_SCAN_SHARDS_PER_INVOCATION=45;
   let shardsScannedThisRequest=0;
-  const MAX_TMDB_PAGES_PER_COUNTRY=500;
+  const MAX_TMDB_PAGES_PER_YEAR=500;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
-  const countries=[""];
-  const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0,boundary:null}));
+  const scanYears:(number|null)[]=upcoming?[null]:[...new Set(
+    (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
+      .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
+  )].sort((a,b)=>(b as number)-(a as number));
+  const cursors=seed?.cursors || scanYears.map(year=>({country:"",year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:null}));
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   let countryWaveOffset=Math.max(0,Number(seed?.countryWaveOffset||0));
@@ -370,33 +374,48 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     });
     return items;
   };
-  const hasCompleteSortedPrefix=()=>{
+  const uniqueSortedEligible=()=>{
     const unique=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
-    // A single global TMDB stream already arrives in the requested sort order.
-    // Once it contains the requested eligible prefix, no country merge remains.
-    return unique.length>=targetCount;
+    return sortItems(unique);
+  };
+  const currentCutoff=()=>{
+    const sorted=uniqueSortedEligible();
+    return sorted.length>=targetCount?sortValue(sorted[targetCount-1]):undefined;
+  };
+  const cursorCanBeatCutoff=(cursor:any,cutoff:string|number|undefined)=>{
+    if(cursor.page>Math.min(cursor.totalPages,MAX_TMDB_PAGES_PER_YEAR)) return false;
+    if(cutoff===undefined||cursor.boundary===null||cursor.boundary===undefined) return true;
+    const comparison=compareSortValues(normalizeSortValue(cursor.boundary),cutoff);
+    return sortDirection===-1?comparison>=0:comparison<=0;
+  };
+  const hasCompleteSortedPrefix=()=>{
+    const sorted=uniqueSortedEligible();
+    if(sorted.length<targetCount) return false;
+    const cutoff=sortValue(sorted[targetCount-1]);
+    return !cursors.some((cursor:any)=>cursorCanBeatCutoff(cursor,cutoff));
   };
   while(!hasCompleteSortedPrefix() &&
         shardsScannedThisRequest<MAX_SCAN_SHARDS_PER_INVOCATION &&
-        cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY))) {
-    const active=cursors.filter(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
+        cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_YEAR))) {
+    const cutoff=currentCutoff();
+    const active=cursors.filter(c=>cursorCanBeatCutoff(c,cutoff));
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
     // country streams, scan one page per country to preserve balanced coverage.
     const singleStream=active.length===1;
     const remainingBudget=MAX_SCAN_SHARDS_PER_INVOCATION-shardsScannedThisRequest;
     const jobCount=singleStream
-      ? Math.min(SHARD_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_COUNTRY)-active[0].page+1)
+      ? Math.min(SHARD_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1)
       : Math.min(SHARD_WAVE_SIZE,remainingBudget,active.length);
     const jobs=Array.from({length:Math.max(1,jobCount)},(_,i)=>{
       const cursor=singleStream?active[0]:active[(countryWaveOffset+i)%active.length];
       const first=cursor.page+(singleStream?i:0);
-      const last=Math.min(first,cursor.totalPages,MAX_TMDB_PAGES_PER_COUNTRY);
+      const last=Math.min(first,cursor.totalPages,MAX_TMDB_PAGES_PER_YEAR);
       return {cursor,pages:[first]};
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
-      const data=await scanShard(env!,{media,country:job.cursor.country,params:p.toString(),
+      const data=await scanShard(env!,{media,country:job.cursor.country,year:job.cursor.year,params:p.toString(),
         countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming},job.pages);
       return {cursor:job.cursor,pages:job.pages,data};
     }));
@@ -404,7 +423,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       const pageResults=Array.isArray(entry.data.pages)?entry.data.pages:[];
       for(const pageResult of pageResults) {
         if(!firstData) firstData={results:[],total_pages:Number(pageResult.total_pages||1),total_results:0};
-        entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_COUNTRY,Math.max(1,Number(pageResult.total_pages||1)));
+        entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_YEAR,Math.max(1,Number(pageResult.total_pages||1)));
         entry.cursor.totalResults=Number(pageResult.total_results||0);
         if(pageResult.sortBoundary!==null&&pageResult.sortBoundary!==undefined) entry.cursor.boundary=pageResult.sortBoundary;
         if(Array.isArray(pageResult.results)) {
@@ -442,7 +461,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // actually be served from eligible results, or indicate one more page while
   // an upstream country cursor still has unscanned source pages.
   const hasMoreEligible=unservedEligible.length>30;
-  const hasUnscannedSource=cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_COUNTRY));
+  const hasUnscannedSource=cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_YEAR));
   const hasMore=hasMoreEligible||hasUnscannedSource;
   const totalKnown=publishedIds.size+unservedEligible.length;
   const eligibleTotalPages=Math.max(1,Math.ceil(totalKnown/30));
@@ -451,7 +470,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
-    tmdbPagesScanned:shardsScanned,countriesScanned:countryInclude.length?countryInclude:cursors.filter(c=>c.page>1).map(c=>c.country),
+    tmdbPagesScanned:shardsScanned,countriesScanned:countryInclude,
+    yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   const shouldCacheResponse=results.length>0 || !hasMore;

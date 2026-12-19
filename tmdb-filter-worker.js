@@ -296,6 +296,11 @@ export default {
         params.set("api_key",env.TMDB_API_KEY);
         if(body.country) params.set("with_origin_country",String(body.country).toUpperCase());
         else params.delete("with_origin_country");
+        if(body.year!==undefined&&body.year!==null){
+          const dateField=media==="movie"?"primary_release_date":"first_air_date";
+          params.set(dateField+".gte",String(body.year)+"-01-01");
+          params.set(dateField+".lte",String(body.year)+"-12-31");
+        }
         params.delete("certification_country");params.delete("certification.gte");
         const discoverUrl=new URL("https://api.themoviedb.org/3/discover/"+media);
         discoverUrl.search=params;

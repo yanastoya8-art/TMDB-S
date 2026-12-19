@@ -218,6 +218,26 @@ jobs:
           }
           console.log("PASS 1994 TV boundary:", oldestTv.body.results.length + " eligible titles");
 
+          const rangeOldestTvParams = new URLSearchParams(common);
+          rangeOldestTvParams.set("sort_by", "first_air_date.asc");
+          const rangeOldestTv = await get("/api/eclipse/tv", rangeOldestTvParams);
+          if (!rangeOldestTv.body.results?.length ||
+              String(rangeOldestTv.body.results[0].first_air_date || "").slice(0,4) !== "1994" ||
+              !rangeOldestTv.body.yearsScanned?.includes(1994)) {
+            throw new Error("Full-range TV scan did not begin with the 1994 year shard.");
+          }
+          console.log("PASS full-range oldest TV shard:", rangeOldestTv.ms + "ms", rangeOldestTv.body.results.length + " titles");
+
+          const rangeOldestMovieParams = new URLSearchParams(common);
+          rangeOldestMovieParams.set("sort_by", "primary_release_date.asc");
+          const rangeOldestMovies = await get("/api/eclipse/movies", rangeOldestMovieParams);
+          if (!rangeOldestMovies.body.results?.length ||
+              String(rangeOldestMovies.body.results[0].release_date || "").slice(0,4) !== "1994" ||
+              !rangeOldestMovies.body.yearsScanned?.includes(1994)) {
+            throw new Error("Full-range movie scan did not begin with the 1994 year shard.");
+          }
+          console.log("PASS full-range oldest movie shard:", rangeOldestMovies.ms + "ms", rangeOldestMovies.body.results.length + " titles");
+
           const oldestMovieParams = new URLSearchParams(movieParams);
           oldestMovieParams.set("sort_by", "primary_release_date.asc");
           oldestMovieParams.set("yearTo", "1994");
