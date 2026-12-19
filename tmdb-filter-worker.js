@@ -30,7 +30,7 @@ async function loadSpanishDbCatalogue(media,dialect){
       const statusIndex=cells.findIndex(cell=>/dubbed audio/i.test(cell));
       if(statusIndex<0) continue;
       const cleanCell=cell=>cell.replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi," ")
-        .replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&")
+        .replace(/<[^>]+>/g," ").replace(/dubbed audio|original audio/gi," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&")
         .replace(/&#39;|&apos;/gi,"'").replace(/&quot;/gi,'"')
         .replace(/\s+/g," ").trim();
       let title=cleanCell(cells[statusIndex]);
