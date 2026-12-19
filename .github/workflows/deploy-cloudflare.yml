@@ -92,14 +92,15 @@ jobs:
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
           if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
           console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
-          const spanishDbResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/spanishdb-health", { signal: AbortSignal.timeout(30000) });
-          const spanishDb = await spanishDbResponse.json();
-          if (!spanishDbResponse.ok || !spanishDb.ok ||
-              !Object.values(spanishDb.counts || {}).every(n => Number(n) > 0) ||
-              !spanishDb.knownMatches?.darkTv || !spanishDb.knownMatches?.gladiatorMovie) {
-            throw new Error("SpanishDB catalogue or known dubbed-title matching failed: " + JSON.stringify(spanishDb));
+          const seriesYonkisResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/seriesyonkis-health", { signal: AbortSignal.timeout(60000) });
+          const seriesYonkis = await seriesYonkisResponse.json();
+          if (!seriesYonkisResponse.ok || !seriesYonkis.ok ||
+              Number(seriesYonkis.counts?.tv || 0) < 500 ||
+              Number(seriesYonkis.counts?.movies || 0) < 1000 ||
+              !seriesYonkis.knownMatches?.darkTv || !seriesYonkis.knownMatches?.gladiatorMovie) {
+            throw new Error("SeriesYonkis catalogues or known title matching failed: " + JSON.stringify(seriesYonkis));
           }
-          console.log("PASS SpanishDB catalogues and Dark/Gladiator dub matches:", JSON.stringify(spanishDb));
+          console.log("PASS SeriesYonkis TV/movie catalogues and Dark/Gladiator matches:", JSON.stringify(seriesYonkis));
           const darkParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
@@ -107,9 +108,9 @@ jobs:
           });
           const darkResults = await get("/api/eclipse/tv", darkParams);
           if (!darkResults.body.results.some(x => String(x.id) === "70523")) {
-            throw new Error("SpanishDB-verified German-language Dark did not pass the dubbed-country fallback.");
+            throw new Error("SeriesYonkis-listed German-language Dark did not pass the dubbed-country fallback.");
           }
-          console.log("PASS SpanishDB country fallback: Dark included among", darkResults.body.results.length, "eligible titles");
+          console.log("PASS SeriesYonkis country fallback: Dark included among", darkResults.body.results.length, "eligible titles");
 
           const movieParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "1994", yearTo: "2026",
