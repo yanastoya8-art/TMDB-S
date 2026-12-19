@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v35-durable-scan-kv-api";
+const CACHE_VERSION = "catalogue-v36-full-tmdb-page-range";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -329,7 +329,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const targetCount=logicalPage*30;
   const MAX_SCAN_SHARDS_PER_INVOCATION=45;
   let shardsScannedThisRequest=0;
-  const MAX_TMDB_PAGES_PER_COUNTRY=120;
+  const MAX_TMDB_PAGES_PER_COUNTRY=500;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
   const countries=[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0,boundary:null}));
