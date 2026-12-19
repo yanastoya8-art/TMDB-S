@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v36-full-tmdb-page-range";
+const CACHE_VERSION = "catalogue-v37-resumable-nonempty-page-cache";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -454,7 +454,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     tmdbPagesScanned:shardsScanned,countriesScanned:countryInclude.length?countryInclude:cursors.filter(c=>c.page>1).map(c=>c.country),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
-  cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
+  const shouldCacheResponse=results.length>0 || !hasMore;
+  if(shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
   if(env?.SCAN_STATE){
@@ -464,10 +465,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   if(edgeCache) {
     const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
     if(ctx) ctx.waitUntil(seedPut); else await seedPut;
-    const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
-      "Content-Type":"application/json","Cache-Control":"public, max-age=300"
-    }})).catch(()=>{});
-    if(ctx) ctx.waitUntil(put); else await put;
+    if(shouldCacheResponse){
+      const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
+        "Content-Type":"application/json","Cache-Control":"public, max-age=300"
+      }})).catch(()=>{});
+      if(ctx) ctx.waitUntil(put); else await put;
+    }
   }
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
