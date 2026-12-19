@@ -47,19 +47,18 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          AUTH_HEADER="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-          LIST="$(curl -fsS -H "$AUTH_HEADER" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces")"
-          KV_ID="$(printf '%s' "$LIST" | jq -r '.result[]? | select(.title == "TMDB_SCAN_STATE") | .id' | head -n1)"
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
+          RESPONSE="$(curl -fsS --retry 3 --retry-all-errors -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API?per_page=100")"
+          KV_ID="$(printf '%s' "$RESPONSE" | jq -r '.result[]? | select(.title == "TMDB_SCAN_STATE") | .id' | head -n1)"
           if [ -z "$KV_ID" ]; then
-            CREATED="$(curl -fsS -X POST -H "$AUTH_HEADER" -H "Content-Type: application/json" \
-              --data '{"title":"TMDB_SCAN_STATE"}' \
-              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces")"
-            if [ "$(printf '%s' "$CREATED" | jq -r '.success')" != "true" ]; then
-              echo "Cloudflare could not create TMDB_SCAN_STATE: $CREATED"; exit 1
-            fi
+            CREATED="$(curl -fsS --retry 3 --retry-all-errors -X POST "$API" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data '{"title":"TMDB_SCAN_STATE"}')"
             KV_ID="$(printf '%s' "$CREATED" | jq -r '.result.id // empty')"
           fi
-          if [ -z "$KV_ID" ]; then echo "Could not create or find TMDB_SCAN_STATE KV namespace"; exit 1; fi
+          if [ -z "$KV_ID" ]; then
+            echo "Could not create or find TMDB_SCAN_STATE KV namespace"
+            exit 1
+          fi
+          echo "Using durable scan-state KV namespace: $KV_ID"
           cp wrangler.toml wrangler.deploy.toml
           printf '\n[[kv_namespaces]]\nbinding = "SCAN_STATE"\nid = "%s"\n' "$KV_ID" >> wrangler.deploy.toml
       - name: Deploy catalogue Worker
