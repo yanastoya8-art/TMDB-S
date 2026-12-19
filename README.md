@@ -45,21 +45,19 @@ passes the Spanish-dub check if it has **either** Latino or Castellano audio:
   RepelisHD's verified ordering option is `sort=valoracion`; TMDB remains
   authoritative for the user's selected year/date ordering.
 
-**Browser-backed retrieval:** direct Worker requests to RepelisHD are
-blocked by its Cloudflare edge (HTTP 403 / error 1106), so TMDB-S now retrieves
-RepelisHD pages through TinyFish TinyFetch
-(`https://api.fetch.tinyfish.ai`), which renders the pages in a browser and
-returns extracted content plus catalogue links. Add a GitHub Actions secret
-named `TINYFISH_API_KEY` (create a key at `https://agent.tinyfish.ai/api-keys`);
-the deploy workflow installs it as a secret on the filter Worker. No new
-catalogue database or maintenance importer is involved. If the secret is
-absent, native English/Spanish titles still work and titles needing the
-RepelisHD exception fail closed. TV catalogue pages are fetched in batches and
-their absolute links are mapped by exact TMDB ID; movie and fallback TV detail
-pages are checked by exact TMDB ID. Successful lookups are cached for six
-hours and negative/provider failures for ten minutes. TinyFetch has published
-Hobby-plan daily and per-minute request limits, so unusually heavy browsing can
-temporarily defer provider checks until its quota resets.
+**Self-hosted browser retrieval:** direct Worker requests to RepelisHD
+are blocked by its Cloudflare edge (HTTP 403 / error 1106). TMDB-S therefore
+uses a dedicated Playwright/Chromium relay deployed from the
+`repelis-relay/` directory on Railway. The relay is owned by this project:
+it has no third-party scraping API, no TinyFish account, and no external API
+key. It accepts only HTTPS URLs on `www1.repelishd.ws` and only the
+`/explorar`, `/ver-serie`, and `/ver-pelicula` paths. Requests are bounded
+to 12 URLs and three concurrent browser pages; retrieved pages are cached for
+six hours. The Cloudflare filter Worker calls the relay through the plain
+`REPELIS_RELAY_URL` deployment variable. If the relay is unavailable, the
+Spanish-dub exception fails closed while native English/Spanish titles
+continue to work. Railway's public relay endpoint is intentionally limited
+to RepelisHD page retrieval rather than arbitrary URL fetching.
 
 ### Browser filter tester
 
