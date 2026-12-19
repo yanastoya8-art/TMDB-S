@@ -339,7 +339,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const initialSortMatch=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
   const initialSortField=initialSortMatch?.[1]||"";
   const initialSortDirection=initialSortMatch?.[2]==="desc"?-1:1;
-  const dateSortField=media==="movie"?"primary_release_date":"first_air_date";
   const cursors=seed?.cursors || scanYears.map(year=>({
     country:"",year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
     // Year partitions provide a safe sort upper/lower bound before their first
