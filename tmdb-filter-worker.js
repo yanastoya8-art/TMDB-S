@@ -78,7 +78,7 @@ async function tmdbDetails(media,id,env){
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
   let lastError;
-  for(let attempt=0;attempt<4;attempt++){
+  for(let attempt=0;attempt<3;attempt++){
     try{
       const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(10000)});
       const text=await response.text();
@@ -94,7 +94,7 @@ async function tmdbDetails(media,id,env){
       lastError=error instanceof Error?error:new Error(String(error));
       if(lastError.message.startsWith("TMDB details HTTP ")&&!/HTTP (429|5\\d\\d):/.test(lastError.message)) throw lastError;
     }
-    if(attempt<3) await new Promise(resolve=>setTimeout(resolve,400*Math.pow(2,attempt)));
+    if(attempt<2) await new Promise(resolve=>setTimeout(resolve,400*Math.pow(2,attempt)));
   }
   throw lastError||new Error("TMDB details request failed");
 }
@@ -234,11 +234,14 @@ export default {
         const data=await response.json();
         const items=Array.isArray(data.results)?data.results:[];
         if(items.length>20)return Response.json({error:"TMDB page exceeded the 20-title shard limit."},{status:502});
+        const offset=Math.max(0,Math.min(20,Number(body.offset)||0));
+        const limit=Math.max(1,Math.min(10,Number(body.limit)||10));
+        const batchItems=items.slice(offset,offset+limit);
         const results=[];
       // Bound detail/Movie of the Night fan-out per shard. Twelve page shards can run
       // together without flooding TMDB with hundreds of simultaneous requests.
-      for(let offset=0;offset<items.length;offset+=9){
-        const batch=await Promise.all(items.slice(offset,offset+9).map(item=>
+      for(let offset=0;offset<batchItems.length;offset+=5){
+        const batch=await Promise.all(batchItems.slice(offset,offset+5).map(item=>
           obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
           evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage)
         ));
@@ -246,7 +249,7 @@ export default {
       }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         return Response.json({page,total_pages:data.total_pages,total_results:data.total_results,
-          results:items.filter(item=>eligibleIds.has(String(item.id)))},
+          results:batchItems.filter(item=>eligibleIds.has(String(item.id)))},
           {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
       }catch(error){
         return Response.json({error:error instanceof Error?error.message:"Scan shard failed"},{status:502});
