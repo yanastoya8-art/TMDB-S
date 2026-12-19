@@ -9,6 +9,28 @@ const CORS: Record<string,string> = {
 const cache = new Map<string,{expires:number; body:string; status:number}>();
 const inFlightPrefetch = new Map<string,Promise<Response>>();
 const edgeCache = (globalThis as any).caches?.default;
+
+// Service-binding shard requests can be queued behind Cloudflare's per-invocation
+// outgoing-connection limit. Retry transient upstream and service-binding failures.
+async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
+  let lastError:Error|undefined;
+  for(let attempt=0;attempt<4;attempt++) {
+    try {
+      const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify(payload),signal:AbortSignal.timeout(20_000)
+      }));
+      if(response.ok) return await response.json();
+      const detail=(await response.text()).slice(0,240);
+      lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
+      if(response.status!==429 && response.status!==500 && response.status!==502 && response.status!==503 && response.status!==504) throw lastError;
+    } catch(error) {
+      lastError=error instanceof Error?error:new Error(String(error));
+    }
+    if(attempt<3) await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));
+  }
+  throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
+}
 const CACHE_VERSION = "catalogue-v6-repelis-lat-cast";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
@@ -235,7 +257,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=48;
-  const SHARD_WAVE_SIZE=12;
+  const SHARD_WAVE_SIZE=4;
   const countries=countryInclude.length?[...countryInclude,""]:[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   const eligible:any[]=seed?.eligible || [];
@@ -249,13 +271,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       ?Array.from({length:Math.min(SHARD_WAVE_SIZE,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_COUNTRY)-active[0].page+1)},(_,i)=>({cursor:active[0],page:active[0].page+i}))
       :active.slice(0,SHARD_WAVE_SIZE).map(cursor=>({cursor,page:cursor.page}));
     const wave=await Promise.all(jobs.map(async job=>{
-      const response=await env!.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-page",{
-        method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({media,page:job.page,country:job.cursor.country,params:p.toString(),
-          countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming})
-      }));
-      if(!response.ok) throw new Error("TMDB scan shard HTTP "+response.status);
-      return {cursor:job.cursor,page:job.page,data:await response.json() as any};
+      const data=await scanShard(env!,{media,page:job.page,country:job.cursor.country,params:p.toString(),
+        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming});
+      return {cursor:job.cursor,page:job.page,data};
     }));
     for(const entry of wave) {
       const shard=entry.data;
@@ -335,7 +353,8 @@ export default {
       cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
       return new Response(body,{headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
     } catch(error) {
-      return json({error:error instanceof Error?error.message:"Unexpected proxy error"},502);
+      const message=error instanceof Error?error.message:"Unexpected proxy error";
+      return json({error:message},message.includes("TMDB scan shard")?503:502);
     }
   }
 };
