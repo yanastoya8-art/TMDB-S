@@ -400,7 +400,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }
   }
   function prefetchNext(scanSeed?:any){
-    if(!ctx || page>=500 || q.get("_prefetch")==="1" || q.get("prefetch")!=="1") return;
+    if(!ctx || page>=500 || q.get("_prefetch")==="1") return;
     const nextUrl=new URL(requestUrl.toString());
     nextUrl.searchParams.set("page",String(page+1));
     nextUrl.searchParams.set("_prefetch","1");
