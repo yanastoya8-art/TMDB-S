@@ -48,7 +48,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   // a logical 30-title page.
   return await scanPart(0,20);
 }
-const CACHE_VERSION = "catalogue-v24-round-robin-country-pagination";
+const CACHE_VERSION = "catalogue-v25-full-sort-field-order";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
