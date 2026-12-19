@@ -269,18 +269,42 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     previousLocal.delete("_prefetch");
     return CACHE_VERSION+":"+path+"?"+canonicalQuery(previousParams)+"&local="+canonicalQuery(previousLocal);
   })();
+  const seedProgress=(value:any)=>{
+    if(!value||typeof value!=="object") return -1;
+    const cursorProgress=Array.isArray(value.cursors)?value.cursors.reduce((sum:number,c:any)=>sum+Math.max(0,Number(c?.page||0)-1),0):0;
+    return Math.max(0,Number(value.shardsScanned||0))+cursorProgress;
+  };
   const loadCurrentScanSeed=async()=>{
-    // Prefer the newest isolate-local cursor before reading KV. KV is
-    // eventually consistent: a read immediately after put() can return an
-    // older page seed and make every partial-page retry rescan the same work.
-    const local=scanSeeds.get(cacheKey);
-    if(local) return local;
-    if(!env?.SCAN_STATE) return undefined;
-    try{
-      const stored=await env.SCAN_STATE.get("scan-page:"+scanIdentityKey+":"+String(logicalPage));
-      if(stored){const value=JSON.parse(stored);rememberScanSeed(cacheKey,value);return value;}
-    }catch{/* A cold scan remains possible when durable state is unavailable. */}
-    return undefined;
+    // KV and Cache API reads can both lag writes across Worker isolates.
+    // Collect all available snapshots and keep the furthest cursor instead
+    // of accepting the first (possibly stale) read.
+    let best=scanSeeds.get(cacheKey);
+    const stableKey="scan-page:"+scanIdentityKey+":"+String(logicalPage);
+    for(let attempt=0;attempt<5;attempt++){
+      if(env?.SCAN_STATE){
+        for(const key of [stableKey,"scan:"+cacheKey]){
+          try{
+            const stored=await env.SCAN_STATE.get(key);
+            if(stored){
+              const value=JSON.parse(stored);
+              if(seedProgress(value)>seedProgress(best)) best=value;
+            }
+          }catch{/* Continue with the other durable/cache snapshot. */}
+        }
+      }
+      if(edgeCache){
+        try{
+          const stored=await edgeCache.match(new Request(edgeSeedCacheUrl.toString()));
+          if(stored){
+            const value=await stored.json();
+            if(seedProgress(value)>seedProgress(best)) best=value;
+          }
+        }catch{/* A durable snapshot may still be available. */}
+      }
+      if(attempt<4) await new Promise(resolve=>setTimeout(resolve,150*Math.pow(2,attempt)));
+    }
+    if(best) rememberScanSeed(cacheKey,best);
+    return best;
   };
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
