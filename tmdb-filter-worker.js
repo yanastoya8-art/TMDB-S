@@ -8,74 +8,29 @@ const seriesYonkisEdgeCache=globalThis.caches?.default;
 const SERIESYONKIS_TTL=12*60*60*1000;
 function normalizeTitle(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 function normalizeLanguage(v){return String(v||"").trim().toLowerCase().replace(/_/g,"-").split("-")[0];}
-function seriesYonkisSitemapUrl(value){
-  try{return new URL(value).hostname==="seriesyonkis.cx"?value:null;}catch{return null;}
-}
-async function loadSeriesYonkisCatalogue(media){
+async function loadSeriesYonkisCatalogue(media,env){
   const key=media==="movie"?"movie":"tv";
   const cached=seriesYonkisCatalogueCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.entries;
   const pending=seriesYonkisCatalogueLoads.get(key);
   if(pending) return pending;
-  const edgeKey=new Request("https://tmdb-filter.internal/__seriesyonkis_catalogue/"+key);
   const load=(async()=>{
-    if(seriesYonkisEdgeCache){
-      try{
-        const hit=await seriesYonkisEdgeCache.match(edgeKey);
-        if(hit){
-          const entries=await hit.json();
-          if(Array.isArray(entries)&&entries.length){
-            seriesYonkisCatalogueCache.set(key,{entries,expires:Date.now()+SERIESYONKIS_TTL});
-            return entries;
-          }
-        }
-      }catch{/* Edge cache is an optimization; load the public sitemaps below. */}
-    }
-    const headers={accept:"application/xml,text/xml,text/plain","user-agent":"Mozilla/5.0 Eclipse catalogue metadata checker"};
-    const indexResponse=await fetch("https://seriesyonkis.cx/sitemap_index.xml",{
-      headers,signal:AbortSignal.timeout(10000),cf:{cacheEverything:true,cacheTtl:21600}
-    });
-    if(!indexResponse.ok) throw new Error("SeriesYonkis sitemap index HTTP "+indexResponse.status);
-    const indexXml=await indexResponse.text();
-    const prefix=key==="movie"?"movies-sitemap":"tvshows-sitemap";
-    const sitemapUrls=[...indexXml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)]
-      .map(match=>seriesYonkisSitemapUrl(match[1].trim()))
-      .filter(Boolean)
-      .filter(value=>new RegExp("/"+prefix+"\\d*\\.xml$","i").test(new URL(value).pathname));
-    if(!sitemapUrls.length) throw new Error("No SeriesYonkis "+key+" catalogues found in sitemap index");
-    const pages=await Promise.all(sitemapUrls.map(async sitemapUrl=>{
-      const response=await fetch(sitemapUrl,{headers,signal:AbortSignal.timeout(12000),cf:{cacheEverything:true,cacheTtl:21600}});
-      if(!response.ok) throw new Error("SeriesYonkis sitemap HTTP "+response.status);
-      return response.text();
-    }));
-    const entries=[];
-    for(const xml of pages){
-      for(const match of xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)){
-        try{
-          const url=new URL(match[1].trim());
-          if(url.hostname!=="seriesyonkis.cx") continue;
-          const pathParts=url.pathname.split("/").filter(Boolean);
-          const slug=decodeURIComponent(pathParts[pathParts.length-1]||"").replace(/\/$/,"");
-          const yearMatch=slug.match(/-(19\d{2}|20\d{2})$/);
-          const baseSlug=yearMatch?slug.slice(0,-5):slug;
-          const normalized=normalizeTitle(baseSlug.replace(/-/g," "));
-          if(normalized) entries.push({normalized,year:yearMatch?Number(yearMatch[1]):null});
-        }catch{/* Ignore malformed sitemap entries. */}
-      }
-    }
-    const unique=[...new Map(entries.map(entry=>[entry.normalized+":"+(entry.year||""),entry])).values()];
-    if(!unique.length) throw new Error("SeriesYonkis "+key+" sitemap catalogue was empty");
-    seriesYonkisCatalogueCache.set(key,{entries:unique,expires:Date.now()+SERIESYONKIS_TTL});
-    if(seriesYonkisEdgeCache){
-      const response=new Response(JSON.stringify(unique),{headers:{"content-type":"application/json","cache-control":"public, max-age=43200"}});
-      await seriesYonkisEdgeCache.put(edgeKey,response).catch(()=>{});
-    }
-    return unique;
+    if(!env?.ASSETS) throw new Error("SeriesYonkis static asset binding is missing.");
+    // MyDubList-S pattern: browse requests read a prebuilt local asset instead
+    // of crawling every upstream sitemap in the Worker invocation.
+    const assetPath="/seriesyonkis/catalogue-"+key+".json";
+    const response=await env.ASSETS.fetch(new Request(new URL(assetPath,"https://assets.local")));
+    if(!response.ok) throw new Error("SeriesYonkis snapshot HTTP "+response.status+" for "+key);
+    const payload=await response.json();
+    const entries=Array.isArray(payload)?payload:payload.entries;
+    if(!Array.isArray(entries)||!entries.length) throw new Error("SeriesYonkis "+key+" snapshot is empty or invalid");
+    seriesYonkisCatalogueCache.set(key,{entries,expires:Date.now()+SERIESYONKIS_TTL});
+    return entries;
   })();
   seriesYonkisCatalogueLoads.set(key,load);
   try{return await load;}finally{if(seriesYonkisCatalogueLoads.get(key)===load)seriesYonkisCatalogueLoads.delete(key);}
 }
-async function hasSpanishDub(media,item){
+async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
   const cached=spanishAudioCache.get(key);
   if(cached&&cached.expires>Date.now()) return cached.available;
@@ -86,7 +41,7 @@ async function hasSpanishDub(media,item){
     const nameSet=new Set(names);
     const date=String(item.release_date||item.first_air_date||"").slice(0,4);
     const year=date&&/^\d{4}$/.test(date)?Number(date):null;
-    const entries=await loadSeriesYonkisCatalogue(media);
+    const entries=await loadSeriesYonkisCatalogue(media,env);
     const available=entries.some(entry=>nameSet.has(entry.normalized)&&
       (!entry.year||!year||Math.abs(entry.year-year)<=1));
     spanishAudioCache.set(key,{available,expires:Date.now()+(available?SERIESYONKIS_TTL:60*60*1000)});
@@ -187,7 +142,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // TMDB details when SpanishDB cannot verify the Spanish-dub exception.
     const needsSpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     const details=await tmdbDetails(media,item.id,env);
-    const spanishAudio=needsSpanishAudio?await hasSpanishDub(media,{...item,translations:details.translations}):false;
+    const spanishAudio=needsSpanishAudio?await hasSpanishDub(media,{...item,translations:details.translations},env):false;
     if(!nativeAllowedFromItem&&!spanishAudio) return {id:String(item.id),eligible:false};
     if(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false};
     const origin=normalizeLanguage(details.original_language||item.original_language);
@@ -231,8 +186,8 @@ export default {
     if(request.method==="GET"&&url.pathname==="/seriesyonkis-health"){
       try{
         const [tv,movie]=await Promise.all([
-          loadSeriesYonkisCatalogue("tv"),
-          loadSeriesYonkisCatalogue("movie")
+          loadSeriesYonkisCatalogue("tv",env),
+          loadSeriesYonkisCatalogue("movie",env)
         ]);
         const [darkDetails,gladiatorDetails,heroDetails]=await Promise.all([
           tmdbDetails("tv",70523,env),
@@ -240,9 +195,9 @@ export default {
           tmdbDetails("movie",79,env)
         ]);
         const [dark,gladiator,hero]=await Promise.all([
-          hasSpanishDub("tv",{...darkDetails,id:70523}),
-          hasSpanishDub("movie",{...gladiatorDetails,id:98}),
-          hasSpanishDub("movie",{...heroDetails,id:79})
+          hasSpanishDub("tv",{...darkDetails,id:70523},env),
+          hasSpanishDub("movie",{...gladiatorDetails,id:98},env),
+          hasSpanishDub("movie",{...heroDetails,id:79},env)
         ]);
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
           knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
