@@ -308,37 +308,35 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   };
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
-    // The local cursor is the freshest read-your-writes source in this isolate.
-    // Do not let an eventually-consistent KV read overwrite it with an older
-    // snapshot when the user advances to the next logical page.
-    const local=scanSeeds.get(previousCacheKey);
-    if(local) return local;
-    if(env?.SCAN_STATE){
-      try{
-        const stable=await env.SCAN_STATE.get("scan-page:"+scanIdentityKey+":"+String(page-1));
-        if(stable){const value=JSON.parse(stable);rememberScanSeed(previousCacheKey,value);return value;}
-      }catch{/* Fall back to the legacy cache key below. */}
-    }
-    // KV replication can lag a page-N-1 write. Retry both durable and
-    // same-POP cache reads before falling back to an incomplete cold scan.
+    let best=scanSeeds.get(previousCacheKey);
+    const stableKey="scan-page:"+scanIdentityKey+":"+String(page-1);
+    const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
+    previousUrl.searchParams.set("key",previousCacheKey);
     for(let attempt=0;attempt<5;attempt++){
       if(env?.SCAN_STATE){
-        try{
-          const stored=await env.SCAN_STATE.get("scan:"+previousCacheKey);
-          if(stored){const value=JSON.parse(stored);rememberScanSeed(previousCacheKey,value);return value;}
-        }catch{/* Retry the edge cache and then the durable read. */}
+        for(const key of [stableKey,"scan:"+previousCacheKey]){
+          try{
+            const stored=await env.SCAN_STATE.get(key);
+            if(stored){
+              const value=JSON.parse(stored);
+              if(seedProgress(value)>seedProgress(best)) best=value;
+            }
+          }catch{/* Retry other cursor stores. */}
+        }
       }
       if(edgeCache){
         try{
-          const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
-          previousUrl.searchParams.set("key",previousCacheKey);
           const stored=await edgeCache.match(new Request(previousUrl.toString()));
-          if(stored){const value=await stored.json();rememberScanSeed(previousCacheKey,value);return value;}
-        }catch{/* Retry while the previous page's cursor is propagating. */}
+          if(stored){
+            const value=await stored.json();
+            if(seedProgress(value)>seedProgress(best)) best=value;
+          }
+        }catch{/* A durable cursor may still be available. */}
       }
-      if(attempt<4) await new Promise(resolve=>setTimeout(resolve,250*Math.pow(2,attempt)));
+      if(attempt<4) await new Promise(resolve=>setTimeout(resolve,150*Math.pow(2,attempt)));
     }
-    return undefined;
+    if(best) rememberScanSeed(previousCacheKey,best);
+    return best;
   };
   if(!seed) seed=await loadCurrentScanSeed();
   if(!seed && page>1) seed=await loadPreviousScanSeed();
