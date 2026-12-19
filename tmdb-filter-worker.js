@@ -21,18 +21,18 @@ async function loadSpanishDbCatalogue(media,dialect){
     const response=await fetch(url,{headers:{accept:"text/html","user-agent":"Mozilla/5.0 Eclipse metadata checker"},signal:AbortSignal.timeout(6000),cf:{cacheEverything:true,cacheTtl:21600}});
     if(!response.ok) throw new Error("SpanishDB HTTP "+response.status);
     const html=await response.text();
-    const rowPattern=/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi;
+    const rowPattern=/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
     let match;
     while((match=rowPattern.exec(html))){
       const row=match[1];
       if(!/dubbed audio/i.test(row)) continue;
-      const cells=[...row.matchAll(/<td\\b[^>]*>([\\s\\S]*?)<\\/td>/gi)].map(x=>x[1]);
+      const cells=[...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(x=>x[1]);
       const titleCell=cells.find(cell=>/dubbed audio/i.test(cell));
       if(!titleCell) continue;
-      const title=titleCell.replace(/<p\\b[^>]*>[\\s\\S]*?<\\/p>/gi," ")
+      const title=titleCell.replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi," ")
         .replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&")
         .replace(/&#39;|&apos;/gi,"'").replace(/&quot;/gi,'"')
-        .replace(/\\s+/g," ").trim();
+        .replace(/\s+/g," ").trim();
       if(title) entries.push({title,normalized:normalizeTitle(title),dialect});
     }
     if(new Set(entries.map(x=>x.title)).size===beforePage) break;
