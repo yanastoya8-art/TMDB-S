@@ -131,7 +131,7 @@ function isAnime(item,details,media){
   // origin/language or explicit anime metadata.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
-async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage){
+async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating,minRuntime,ignoreLanguage){
   try{
     const included=(languageInclude||["en","es"]).map(normalizeLanguage);
     const excluded=(languageExclude||[]).map(normalizeLanguage);
@@ -164,14 +164,14 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       "18":18,"18A":18,"R":18,"R18+":18,"NC-17":18,"A":0,"B":12,"B-15":15,"C":18,"D":18,
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
     const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
-    const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating||13);
+    const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating??13)&&selectedRating<=Number(maxAgeRating??99);
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
     if(!otherwiseEligible) return {id:String(item.id),eligible:false};
     // Runtime fallback is the most expensive metadata check. Fetch a main-season
     // episode only after every other eligibility rule has passed.
     const runtimeValues=media==="tv"?await tvEpisodeRuntimeValues(item.id,details,env):[details.runtime];
-    const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime||20));
+    const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime??20));
     return {id:String(item.id),eligible:runtimeAllowed};
   }catch{return {id:String(item.id),eligible:false};}
 }
@@ -237,7 +237,7 @@ export default {
       for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=2){
         const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+2).map(item=>
           obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
-          evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.minRuntime,body.ignoreLanguage)
+          evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.minRuntime,body.ignoreLanguage)
         ));
         results.push(...batch);
       }
