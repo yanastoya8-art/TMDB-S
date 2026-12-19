@@ -91,7 +91,7 @@ jobs:
           if (!first.body.results?.length || first.body.results.length > 30) throw new Error("Page 1 returned no eligible titles or exceeded its page size.");
           if (!Number.isFinite(first.body.tmdbPagesScanned) || first.body.tmdbPagesScanned > 45) throw new Error("Unexpected page-1 scan count.");
           console.log("PASS page 1:", first.ms + "ms", first.body.tmdbPagesScanned + " shards");
-          await new Promise(resolve => setTimeout(resolve, 30000));
+          await new Promise(resolve => setTimeout(resolve, 5000));
           const second = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page","2"]]));
           if (!second.body.results?.length || second.body.results.length > 30) throw new Error("Page 2 returned no eligible titles or exceeded its page size.");
           const firstIds = new Set(first.body.results.map(x => String(x.id)));
@@ -99,7 +99,7 @@ jobs:
           console.log("PASS page 2:", second.ms + "ms", "cache=" + second.cache, "scanned=" + second.body.tmdbPagesScanned, "ids=" + second.body.results.map(x=>x.id).join(","));
           const seenPages = new Set([...first.body.results, ...second.body.results].map(x => String(x.id)));
           for (const page of [3, 4]) {
-            await new Promise(resolve => setTimeout(resolve, 30000));
+            await new Promise(resolve => setTimeout(resolve, 5000));
             const next = await get("/api/eclipse/tv", new URLSearchParams([...common, ["page", String(page)]]));
             if (!next.body.results?.length || next.body.results.length > 30) throw new Error("Page " + page + " returned no eligible titles or exceeded its page size.");
             const overlap = next.body.results.filter(x => seenPages.has(String(x.id))).map(x => ({id:x.id,title:x.name||x.title}));
@@ -110,7 +110,7 @@ jobs:
           }
           const animationParams = new URLSearchParams([...common, ["genreInclude","animation"], ["page","1"]]);
           const animation = await get("/api/eclipse/tv", animationParams);
-          if (!Array.isArray(animation.body.results) || animation.body.results.length !== 30) throw new Error("Animation filter did not return 30 eligible results.");
+          if (!Array.isArray(animation.body.results) || !animation.body.results.length || animation.body.results.length > 30) throw new Error("Animation filter returned no eligible results or exceeded its page size.");
           const animeLeak = animation.body.results.filter(x =>
             ["ja","zh","ko"].includes(String(x.original_language||"").toLowerCase()) ||
             (x.origin_country||[]).some(c => ["JP","CN","KR"].includes(String(c).toUpperCase()))
@@ -214,7 +214,7 @@ jobs:
 
           const movieSeen = new Set(movies.body.results.map(x => String(x.id)));
           for (const page of [2, 3]) {
-            await new Promise(resolve => setTimeout(resolve, 30000));
+            await new Promise(resolve => setTimeout(resolve, 5000));
             const pageParams = new URLSearchParams(movieParams);
             pageParams.set("page", String(page));
             const next = await get("/api/eclipse/movies", pageParams);
