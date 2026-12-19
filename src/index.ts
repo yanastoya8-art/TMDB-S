@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v41-prefetch-hoisted";
+const CACHE_VERSION = "catalogue-v42-prioritized-date-year-cursors";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -409,7 +409,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         shardsScannedThisRequest<MAX_SCAN_SHARDS_PER_INVOCATION &&
         cursors.some(c=>c.page<=Math.min(c.totalPages,MAX_TMDB_PAGES_PER_YEAR))) {
     const cutoff=currentCutoff();
-    const active=cursors.filter(c=>cursorCanBeatCutoff(c,cutoff));
+    let active=cursors.filter(c=>cursorCanBeatCutoff(c,cutoff));
+    if(initialSortField===dateSortField&&active.length>1) {
+      active.sort((a,b)=>compareSortValues(normalizeSortValue(a.boundary),normalizeSortValue(b.boundary))*sortDirection);
+      active=active.slice(0,1);
+    }
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
     // country streams, scan one page per country to preserve balanced coverage.
