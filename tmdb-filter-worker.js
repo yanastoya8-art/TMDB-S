@@ -51,7 +51,11 @@ async function hasSpanishDub(media,item,env){
   if(cached&&cached.expires>Date.now()) return cached.available;
   try{
     const translations=Array.isArray(item.translations?.translations)?item.translations.translations:[];
-    const names=[item.title,item.name,item.original_title,item.original_name,...translations.map(t=>t.data?.title||t.data?.name)]
+    const alternativeTitles=Array.isArray(item.alternative_titles?.results)?item.alternative_titles.results:
+      Array.isArray(item.alternative_titles?.titles)?item.alternative_titles.titles:[];
+    const names=[item.title,item.name,item.original_title,item.original_name,
+      ...translations.map(t=>t.data?.title||t.data?.name),
+      ...alternativeTitles.map(t=>t.title||t.name||t.iso_3166_1)]
       .filter(Boolean).map(normalizeTitle).filter(Boolean);
     const nameSet=new Set(names);
     const date=String(item.release_date||item.first_air_date||"").slice(0,4);
@@ -80,7 +84,7 @@ async function tmdbDetails(media,id,env){
   const cacheKey=media+":"+String(id);
   const cached=detailsCache.get(cacheKey);
   if(cached&&cached.expires>Date.now()) return cached.value;
-  const append=media==="tv"?"content_ratings,keywords,translations":"release_dates,keywords,translations";
+  const append=media==="tv"?"content_ratings,keywords,translations,alternative_titles":"release_dates,keywords,translations,alternative_titles";
   const url=new URL("https://api.themoviedb.org/3/"+media+"/"+encodeURIComponent(String(id)));
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
@@ -268,7 +272,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const details=await tmdbDetails(media,item.id,env);
     let spanishAudio=false;
     if(needsSpanishAudio) {
-      spanishAudio=await hasSpanishDub(media,{...item,translations:details.translations},env);
+      spanishAudio=await hasSpanishDub(media,{...item,translations:details.translations,alternative_titles:details.alternative_titles},env);
     }
     const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
     const editorialKeywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
