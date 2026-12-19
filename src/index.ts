@@ -454,7 +454,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   rememberScanSeed(cacheKey,nextScanSeed);
   if(env?.SCAN_STATE){
     const durablePut=env.SCAN_STATE.put("scan:"+cacheKey,JSON.stringify(nextScanSeed),{expirationTtl:86400}).catch(()=>{});
-    if(ctx) ctx.waitUntil(durablePut); else await durablePut;
+    await durablePut;
   }
   if(edgeCache) {
     const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
