@@ -22,10 +22,10 @@ async function loadSeriesYonkisCatalogue(media){
     if(!indexResponse.ok) throw new Error("SeriesYonkis sitemap index HTTP "+indexResponse.status);
     const indexXml=await indexResponse.text();
     const prefix=key==="movie"?"movies-sitemap":"tvshows-sitemap";
-    const sitemapUrls=[...indexXml.matchAll(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi)]
+    const sitemapUrls=[...indexXml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)]
       .map(match=>seriesYonkisSitemapUrl(match[1].trim()))
       .filter(Boolean)
-      .filter(value=>new RegExp("/"+prefix+"\\\\d*\\\\.xml$","i").test(new URL(value).pathname));
+      .filter(value=>new RegExp("/"+prefix+"\\d*\\.xml$","i").test(new URL(value).pathname));
     if(!sitemapUrls.length) throw new Error("No SeriesYonkis "+key+" catalogues found in sitemap index");
     const pages=await Promise.all(sitemapUrls.map(async sitemapUrl=>{
       const response=await fetch(sitemapUrl,{headers,signal:AbortSignal.timeout(12000),cf:{cacheEverything:true,cacheTtl:21600}});
@@ -34,13 +34,13 @@ async function loadSeriesYonkisCatalogue(media){
     }));
     const entries=[];
     for(const xml of pages){
-      for(const match of xml.matchAll(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi)){
+      for(const match of xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)){
         try{
           const url=new URL(match[1].trim());
           if(url.hostname!=="seriesyonkis.cx") continue;
           const pathParts=url.pathname.split("/").filter(Boolean);
-          const slug=decodeURIComponent(pathParts[pathParts.length-1]||"").replace(/\\/$/,"");
-          const yearMatch=slug.match(/-(19\\d{2}|20\\d{2})$/);
+          const slug=decodeURIComponent(pathParts[pathParts.length-1]||"").replace(/\/$/,"");
+          const yearMatch=slug.match(/-(19\d{2}|20\d{2})$/);
           const baseSlug=yearMatch?slug.slice(0,-5):slug;
           const normalized=normalizeTitle(baseSlug.replace(/-/g," "));
           if(normalized) entries.push({normalized,year:yearMatch?Number(yearMatch[1]):null});
@@ -65,7 +65,7 @@ async function hasSpanishDub(media,item){
       .filter(Boolean).map(normalizeTitle).filter(Boolean);
     const nameSet=new Set(names);
     const date=String(item.release_date||item.first_air_date||"").slice(0,4);
-    const year=date&&/^\\d{4}$/.test(date)?Number(date):null;
+    const year=date&&/^\d{4}$/.test(date)?Number(date):null;
     const entries=await loadSeriesYonkisCatalogue(media);
     const available=entries.some(entry=>nameSet.has(entry.normalized)&&
       (!entry.year||!year||Math.abs(entry.year-year)<=1));
