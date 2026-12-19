@@ -88,6 +88,9 @@ jobs:
             for (let attempt = 0; attempt < 50; attempt++) {
               latest = await get(path, params);
               if (!latest.body.partial) {
+                if (latest.body.has_more && (latest.body.results || []).length < 30) {
+                  throw new Error(label + " returned a short page while more eligible results remain.");
+                }
                 return { ...latest, ms: Date.now()-started, scanAttempts: attempt+1 };
               }
               console.log("RESUME", label, "logical page", params.get("page") || "1", "batch", attempt+1,
