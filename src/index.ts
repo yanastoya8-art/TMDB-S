@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v47-normalized-page-seed-keys";
+const CACHE_VERSION = "catalogue-v48-canonical-page-seed-keys";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -219,12 +219,16 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   }
   const path="/discover/"+media;
   const logicalPage=page;
+  const canonicalQuery=(params:URLSearchParams)=>{
+    const entries=[...params.entries()].sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
+    return new URLSearchParams(entries).toString();
+  };
   const cacheQuery=new URLSearchParams(q);
   cacheQuery.delete("_prefetch");
   // Normalize an omitted first page to page=1 so page-two cursor recovery
   // resolves the exact same cache/seed key regardless of client URL shape.
   cacheQuery.set("page",String(page));
-  const cacheKey=CACHE_VERSION+":"+path+"?"+p.toString()+"&local="+cacheQuery.toString();
+  const cacheKey=CACHE_VERSION+":"+path+"?"+canonicalQuery(p)+"&local="+canonicalQuery(cacheQuery);
   const edgeCacheUrl=new URL("/__eclipse_cache",requestUrl.origin);
   edgeCacheUrl.searchParams.set("key",cacheKey);
   const edgeSeedCacheUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
@@ -258,7 +262,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const previousLocal=new URLSearchParams(requestUrl.searchParams);
     previousLocal.set("page",String(page-1));
     previousLocal.delete("_prefetch");
-    return CACHE_VERSION+":"+path+"?"+previousParams.toString()+"&local="+previousLocal.toString();
+    return CACHE_VERSION+":"+path+"?"+canonicalQuery(previousParams)+"&local="+canonicalQuery(previousLocal);
   })();
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
@@ -311,7 +315,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     nextParams.set("page",String(nextPage));
     const nextLocalQuery=new URLSearchParams(nextUrl.searchParams);
     nextLocalQuery.delete("_prefetch");
-    const nextCacheKey=CACHE_VERSION+":"+path+"?"+nextParams.toString()+"&local="+nextLocalQuery.toString();
+    const nextCacheKey=CACHE_VERSION+":"+path+"?"+canonicalQuery(nextParams)+"&local="+canonicalQuery(nextLocalQuery);
     const nextCached=cache.get(nextCacheKey);
     if((nextCached&&nextCached.expires>Date.now())||inFlightPrefetch.has(nextCacheKey)) return;
     if(nextCached) cache.delete(nextCacheKey);
