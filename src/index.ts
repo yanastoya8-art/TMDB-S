@@ -240,6 +240,34 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     return undefined;
   };
   const edgeCacheRequest=new Request(edgeCacheUrl.toString());
+  // Page cursors must survive Worker-isolate changes. A page N request can
+  // arrive at a different isolate from page N-1, so recover its cumulative
+  // scan state from the previous page's edge-cached seed when no prefetch
+  // promise supplied it.
+  const previousCacheKey=(()=>{
+    if(page<=1) return "";
+    const previousParams=new URLSearchParams(p);
+    previousParams.set("page",String(page-1));
+    const previousLocal=new URLSearchParams(requestUrl.searchParams);
+    previousLocal.set("page",String(page-1));
+    previousLocal.delete("_prefetch");
+    return CACHE_VERSION+":"+path+"?"+previousParams.toString()+"&local="+previousLocal.toString();
+  })();
+  const loadPreviousScanSeed=async()=>{
+    if(!previousCacheKey) return undefined;
+    const local=scanSeeds.get(previousCacheKey);
+    if(local) return local;
+    if(edgeCache){
+      try{
+        const previousUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
+        previousUrl.searchParams.set("key",previousCacheKey);
+        const stored=await edgeCache.match(new Request(previousUrl.toString()));
+        if(stored){const value=await stored.json();rememberScanSeed(previousCacheKey,value);return value;}
+      }catch{/* A cold scan remains the safe fallback if the cursor expired. */}
+    }
+    return undefined;
+  };
+  if(!seed && page>1) seed=await loadPreviousScanSeed();
   const cached=cache.get(cacheKey);
   if(!prefetchExecution){
     const pending=inFlightPrefetch.get(cacheKey);
@@ -373,7 +401,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const nextScanSeed={eligible:orderedEligible,cursors,totalRawResults,firstData,shardsScanned};
   rememberScanSeed(cacheKey,nextScanSeed);
   if(edgeCache) {
-    const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=300"}})).catch(()=>{});
+    const seedPut=edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}})).catch(()=>{});
     if(ctx) ctx.waitUntil(seedPut); else await seedPut;
     const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
       "Content-Type":"application/json","Cache-Control":"public, max-age=300"
