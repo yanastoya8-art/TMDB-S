@@ -571,7 +571,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         shardsScanned++;
         shardsScannedThisRequest++;
       }
-      entry.cursor.page=Math.max(entry.cursor.page,entry.pages[entry.pages.length-1]+1,entry.cursor.totalPages+1>entry.pages[entry.pages.length-1]?entry.pages[entry.pages.length-1]+1:entry.cursor.totalPages+1);
+      entry.cursor.page=entry.pages[entry.pages.length-1]+1;
     }
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
