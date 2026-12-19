@@ -100,21 +100,7 @@ jobs:
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
           if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
           console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
-          const audioMarkers = ["LAT", "CAS", "CAST", "LATCASSUB", "CASSUB"];
-          for (const marker of audioMarkers) {
-            const compact = marker.toUpperCase().replace(/[^A-Z]/g, "");
-            if (!(compact.startsWith("LAT") || compact.startsWith("CAS"))) {
-              throw new Error("RepelisHD audio marker parser rejected " + marker);
-            }
-          }
-          if (["SUB", "SUBTITULOS", ""].some(marker => {
-            const compact = marker.toUpperCase().replace(/[^A-Z]/g, "");
-            return compact.startsWith("LAT") || compact.startsWith("CAS");
-          })) {
-            throw new Error("RepelisHD subtitle-only marker was incorrectly accepted as dubbed audio.");
-          }
-          console.log("PASS RepelisHD LAT/CAS/CAST OR marker parsing");
-          console.log("SKIP live RepelisHD lookup tests: verify the configured self-hosted REPELIS_RELAY_URL separately before enabling Spanish-dub fallback.");
+          console.log("Spanish-audio checks use Movie of the Night API; live checks require MOVIE_OF_THE_NIGHT_API_KEY.");
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
