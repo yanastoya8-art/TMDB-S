@@ -234,16 +234,18 @@ export default {
           loadSeriesYonkisCatalogue("tv"),
           loadSeriesYonkisCatalogue("movie")
         ]);
-        const [darkDetails,gladiatorDetails]=await Promise.all([
+        const [darkDetails,gladiatorDetails,heroDetails]=await Promise.all([
           tmdbDetails("tv",70523,env),
-          tmdbDetails("movie",98,env)
+          tmdbDetails("movie",98,env),
+          tmdbDetails("movie",79,env)
         ]);
-        const [dark,gladiator]=await Promise.all([
+        const [dark,gladiator,hero]=await Promise.all([
           hasSpanishDub("tv",{...darkDetails,id:70523}),
-          hasSpanishDub("movie",{...gladiatorDetails,id:98})
+          hasSpanishDub("movie",{...gladiatorDetails,id:98}),
+          hasSpanishDub("movie",{...heroDetails,id:79})
         ]);
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
-          knownMatches:{darkTv:dark,gladiatorMovie:gladiator},
+          knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
           samples:{tv:tv.slice(0,12).map(x=>x.normalized),movies:movie.slice(0,12).map(x=>x.normalized)}});
       }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"SeriesYonkis check failed"},{status:502});}
     }
