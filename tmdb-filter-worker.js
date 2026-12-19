@@ -330,10 +330,13 @@ export default {
         const limit=Math.max(1,Math.min(20,Number(body.limit)||20));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
-        // Two concurrent detail lookups avoid TMDB 429 bursts while the
-        // two-page batch stays within the Workers Free subrequest ceiling.
-        for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=2){
-          const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+2).map(item=>
+        // Four concurrent detail lookups reduce per-page wall time while
+        // keeping TMDB bursts bounded (and the same total subrequest count).
+        // Detail responses are edge-cached, so subsequent pages/retries are
+        // substantially cheaper without relaxing any eligibility checks.
+        const DETAIL_CONCURRENCY=4;
+        for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
+          const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
             evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)
           ));
