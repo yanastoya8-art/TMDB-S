@@ -3,6 +3,7 @@ const cache=new Map();
 const spanishAudioCache=new Map();
 const SPANISH_AUDIO_TTL=6*60*60*1000;
 const seriesYonkisCatalogueCache=new Map();
+const seriesYonkisCatalogueIndexCache=new Map();
 const seriesYonkisCatalogueLoads=new Map();
 const seasonRuntimeCache=new Map();
 const seriesYonkisEdgeCache=globalThis.caches?.default;
@@ -25,6 +26,18 @@ async function loadSeriesYonkisCatalogue(media,env){
     const payload=await response.json();
     const entries=Array.isArray(payload)?payload:payload.entries;
     if(!Array.isArray(entries)||!entries.length) throw new Error("SeriesYonkis "+key+" snapshot is empty or invalid");
+    // Build a title -> years index once. Scanning the full 8k+ movie catalogue
+    // for every TMDB candidate repeatedly burns the Worker CPU budget.
+    const titleIndex=new Map();
+    for(const entry of entries){
+      const normalized=String(entry?.normalized||"");
+      if(!normalized) continue;
+      let years=titleIndex.get(normalized);
+      if(!years){years=new Set();titleIndex.set(normalized,years);}
+      const year=Number(entry.year)||0;
+      years.add(year);
+    }
+    seriesYonkisCatalogueIndexCache.set(key,titleIndex);
     seriesYonkisCatalogueCache.set(key,{entries,expires:Date.now()+SERIESYONKIS_TTL});
     return entries;
   })();
@@ -42,9 +55,12 @@ async function hasSpanishDub(media,item,env){
     const nameSet=new Set(names);
     const date=String(item.release_date||item.first_air_date||"").slice(0,4);
     const year=date&&/^\d{4}$/.test(date)?Number(date):null;
-    const entries=await loadSeriesYonkisCatalogue(media,env);
-    const available=entries.some(entry=>nameSet.has(entry.normalized)&&
-      (!entry.year||!year||Math.abs(entry.year-year)<=1));
+    await loadSeriesYonkisCatalogue(media,env);
+    const titleIndex=seriesYonkisCatalogueIndexCache.get(media==="movie"?"movie":"tv");
+    const available=[...nameSet].some(name=>{
+      const matchingYears=titleIndex?.get(name);
+      return !!matchingYears&&[...matchingYears].some(entryYear=>!entryYear||!year||Math.abs(entryYear-year)<=1);
+    });
     // A title-only miss is not definitive: TMDB translations may provide the
     // Spanish catalogue spelling. Cache positives immediately, but cache a
     // negative only after translation metadata has been checked.
