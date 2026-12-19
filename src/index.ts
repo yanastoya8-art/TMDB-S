@@ -325,7 +325,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=120;
   const SHARD_WAVE_SIZE=3; // Bounded service-binding fan-out.
-  const countries=countryInclude.length?["",...countryInclude]:[""];
+  const countries=countryInclude.length?[countryInclude.join("|"),""]:[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0,boundary:null}));
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
@@ -445,7 +445,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
-    tmdbPagesScanned:shardsScanned,countriesScanned:cursors.filter(c=>c.page>1).map(c=>c.country),
+    tmdbPagesScanned:shardsScanned,countriesScanned:countryInclude.length?countryInclude:cursors.filter(c=>c.page>1).map(c=>c.country),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
