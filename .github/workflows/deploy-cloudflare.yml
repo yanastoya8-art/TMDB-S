@@ -36,14 +36,6 @@ jobs:
             sleep 5
           done
           printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY
-      - name: Set TinyFetch API key for RepelisHD browser retrieval
-        env:
-          TINYFISH_API_KEY: ${{ secrets.TINYFISH_API_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        if: env.TINYFISH_API_KEY != ''
-        run: |
-          printf '%s' "$TINYFISH_API_KEY" | npx wrangler secret put TINYFISH_API_KEY --config wrangler-filter.toml
       - name: Check filter Worker JavaScript syntax
         run: node --check tmdb-filter-worker.js
       - name: Deploy catalogue Worker
