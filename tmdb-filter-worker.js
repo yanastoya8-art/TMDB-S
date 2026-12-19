@@ -16,7 +16,7 @@ async function loadSpanishDbCatalogue(media,dialect){
   for(let page=1;page<=8;page++){
     const url=new URL("https://www.spanishdb.com/browse/"+region+"/"+type);
     if(page>1) url.searchParams.set("page",String(page));
-    const beforePage=entries.length;
+    const beforePage=new Set(entries.map(x=>x.path)).size;
     const response=await fetch(url,{headers:{accept:"text/html","user-agent":"Mozilla/5.0 Eclipse metadata checker"},signal:AbortSignal.timeout(6000),cf:{cacheEverything:true,cacheTtl:21600}});
     if(!response.ok) throw new Error("SpanishDB HTTP "+response.status);
     const html=await response.text();
@@ -32,7 +32,7 @@ async function loadSpanishDbCatalogue(media,dialect){
       entries.push({slug,path:link[1],dialect});
     }
     // Stop when the site no longer returns catalogue rows.
-    if(entries.length===beforePage) break;
+    if(new Set(entries.map(x=>x.path)).size===beforePage) break;
   }
   const unique=[...new Map(entries.map(x=>[x.path,x])).values()];
   spanishCatalogueCache.set(key,{entries:unique,expires:Date.now()+SPANISH_AUDIO_TTL});
@@ -94,7 +94,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const itemCountries=(item.origin_country||[]).map(x=>String(x).toUpperCase());
     const itemInPreferredCountry=!preferredCountries.length||itemCountries.some(c=>preferredCountries.includes(c));
     // Reject foreign-language / out-of-region candidates before fetching full
-    // TMDB details when Movie of the Night cannot verify the Spanish-dub exception.
+    // TMDB details when SpanishDB cannot verify the Spanish-dub exception.
     const needsEarlySpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
     const earlySpanishAudio=needsEarlySpanishAudio?await hasSpanishDub(media,item):false;
     if(!nativeAllowedFromItem&&!earlySpanishAudio) return {id:String(item.id),eligible:false};
