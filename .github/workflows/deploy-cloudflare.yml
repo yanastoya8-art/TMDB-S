@@ -148,4 +148,38 @@ jobs:
             throw new Error("Country fan-out omitted a selected market or the dubbed-title fallback scan.");
           }
           console.log("PASS international fan-out:", international.ms + "ms", international.body.countriesScanned.join(","));
+
+          const ratingParams = new URLSearchParams(common);
+          ratingParams.set("sort_by", "vote_average.desc");
+          const ratingSorted = await get("/api/eclipse/tv", ratingParams);
+          const ratingValues = ratingSorted.body.results.map(x => Number(x.vote_average || 0));
+          if (ratingValues.some((value, index) => index > 0 && value > ratingValues[index - 1])) {
+            throw new Error("Rating-descending sort is not monotonic after country merging: " + JSON.stringify(ratingValues));
+          }
+          console.log("PASS rating-descending sort:", ratingSorted.ms + "ms");
+
+          const oldestTvParams = new URLSearchParams(common);
+          oldestTvParams.set("sort_by", "first_air_date.asc");
+          oldestTvParams.set("yearTo", "1994");
+          const oldestTv = await get("/api/eclipse/tv", oldestTvParams);
+          if (!oldestTv.body.results?.length || oldestTv.body.results.some(x => String(x.first_air_date || "").slice(0,4) !== "1994")) {
+            throw new Error("1994 TV boundary returned an empty page or a title outside 1994.");
+          }
+          console.log("PASS 1994 TV boundary:", oldestTv.body.results.length + " eligible titles");
+
+          const movieSeen = new Set(movies.body.results.map(x => String(x.id)));
+          for (const page of [2, 3]) {
+            await new Promise(resolve => setTimeout(resolve, 30000));
+            const pageParams = new URLSearchParams(movieParams);
+            pageParams.set("page", String(page));
+            const next = await get("/api/eclipse/movies", pageParams);
+            if (next.body.results?.length !== 30) throw new Error("Movie page " + page + " did not return 30 eligible titles.");
+            const overlap = next.body.results.filter(x => movieSeen.has(String(x.id))).map(x => x.id);
+            if (overlap.length) throw new Error("Movie page " + page + " returned duplicate IDs: " + overlap.join(","));
+            for (const item of next.body.results) movieSeen.add(String(item.id));
+            if (next.body.results.some(x => Number(String(x.release_date || "").slice(0,4)) < 1994 || Number(x.vote_average || 0) < 6)) {
+              throw new Error("Movie page " + page + " violated the year or rating preferences.");
+            }
+            console.log("PASS movie page " + page + ":", next.ms + "ms", "cache=" + next.cache, "no duplicates");
+          }
           NODE
