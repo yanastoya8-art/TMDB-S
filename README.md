@@ -25,40 +25,31 @@ curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&lang
 Genre include is deliberately OR-based: a title may match any selected include genre. The browser tester accepts genre words and the Worker maps them to TMDB IDs. Language and country are separate dimensions: language uses `original_language` (defaults to English or Spanish); country uses production origin. Production eligibility is fail-closed: a title must have a TMDB details record containing at least one production company with a non-empty name and valid numeric company ID; missing provenance and company labels explicitly indicating unknown, unofficial, or fan-made production are rejected.
 
 
-### Spanish-dub eligibility via RepelisHD
+### Spanish-audio eligibility via Movie of the Night
 
-RepelisHD is the intended Spanish-audio source for both TV and movies. A title
-passes the Spanish-dub check if it has **either** Latino or Castellano audio:
-`LAT`, `CAS`, or `CAST`. The labels may be concatenated in page text
-(for example, `LATCASSUB`); subtitle-only `SUB` markers do not count.
+TMDB-S uses the Movie of the Night Streaming Availability API as its Spanish
+audio metadata source for **both movies and TV series**. It looks up each title
+by its exact TMDB ID (`movie/{id}` or `tv/{id}`), not by fuzzy title matching.
 
-- TV discovery: read the RepelisHD catalogue filters
-  `/explorar?t=tv&ver=latino&sort=valoracion&page=N` and
-  `/explorar?t=tv&ver=castellano&sort=valoracion&page=N`, union the TMDB IDs
-  in their `/ver-serie/{TMDB_ID}` links, then apply the remaining filters in
-  TMDB-S.
-- Movies: check the exact `/ver-pelicula/{TMDB_ID}` title page and read its
-  audio-language marker. The RepelisHD ID routes match TMDB IDs, so title
-  matching does not depend on fuzzy name comparisons.
-- TMDB-S remains responsible for year, rating, age certification, runtime,
-  genre, production, country, anime separation, and final result ordering.
-  RepelisHD's verified ordering option is `sort=valoracion`; TMDB remains
-  authoritative for the user's selected year/date ordering.
+- Only the API's `streamingOptions[].audios[]` entries count. Subtitle
+  metadata is never treated as dubbing.
+- Spanish is detected by the ISO 639-2 audio language code `spa` (with
+  `es` accepted defensively). For TV, TMDB-S requests season-level data and
+  accepts a show when its show or at least one season has a Spanish audio
+  track.
+- The check is used only for the existing Spanish-dub exception: it does not
+  replace TMDB's year, rating, age certification, runtime, genre, production,
+  country, anime-separation, or ordering filters.
+- Positive matches are cached for 12 hours, negative matches for one hour,
+  and temporary API failures for one minute. If the API key is absent or the
+  provider is unavailable, the Spanish-dub exception fails closed; native
+  English/Spanish titles continue to work.
 
-**Self-hosted browser retrieval:** direct Worker requests to RepelisHD
-are blocked by its Cloudflare edge (HTTP 403 / error 1106). TMDB-S therefore
-uses a dedicated, self-hosted Playwright/Chromium relay from the
-`repelis-relay/` directory. It can run on a persistent Node/Docker host (for
-example Railway or Render) outside Cloudflare Workers. The relay is owned by this project:
-it has no third-party scraping API, no TinyFish account, and no external API
-key. It accepts only HTTPS URLs on `www1.repelishd.ws` and only the
-`/explorar`, `/ver-serie`, and `/ver-pelicula` paths. Requests are bounded
-to 12 URLs and three concurrent browser pages; retrieved pages are cached for
-six hours. The Cloudflare filter Worker calls the relay through the plain
-`REPELIS_RELAY_URL` variable in `wrangler-filter.toml` (not a GitHub secret). If the relay is unavailable, the
-Spanish-dub exception fails closed while native English/Spanish titles
-continue to work. Railway's public relay endpoint is intentionally limited
-to RepelisHD page retrieval rather than arbitrary URL fetching.
+**Required secret:** add `MOVIE_OF_THE_NIGHT_API_KEY` to the GitHub repository
+Actions secrets. The deployment workflow copies it into the Cloudflare filter
+Worker as a Worker secret when it is configured. Get an API key from
+[Movie of the Night Developers](https://developers.movieofthenight.com/).
+No browser relay, RepelisHD access, TinyFish, or always-on server is needed.
 
 ### Browser filter tester
 
