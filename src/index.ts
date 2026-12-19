@@ -40,7 +40,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v50-complete-logical-pages";
+const CACHE_VERSION = "catalogue-v51-global-sort-prefix-completion";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -491,6 +491,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
+  const pageScanComplete=hasCompleteSortedPrefix();
   const firstPage=firstData||{results:[],total_pages:1,total_results:0};
   const uniqueEligible=[...new Map(eligible.map(item=>[String(item.id),item])).values()];
   // Track IDs already returned on earlier logical pages. Re-sort every
@@ -513,18 +514,18 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const totalKnown=publishedIds.size+unservedEligible.length;
   const eligibleTotalPages=Math.max(1,Math.ceil(totalKnown/30));
   const results=unservedEligible.slice(0,30);
-  const nextPublishedIds=results.length<30&&hasMore
+  const nextPublishedIds=!pageScanComplete&&hasMore
     ?[...publishedIds]
     :[...publishedIds,...results.map(item=>String(item.id))];
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
-    partial:results.length<30&&hasMore,
+    partial:!pageScanComplete||(results.length<30&&hasMore),
     tmdbPagesScanned:shardsScanned,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
-  const shouldCacheResponse=results.length>=30 || !hasMore;
+  const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
   if(shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
