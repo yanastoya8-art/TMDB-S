@@ -238,7 +238,12 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       "G":0,"U":0,"PG":8,"PG-13":13,"12":12,"12A":12,"13":13,"13+":13,"14":14,"14A":14,"15":15,"15+":15,"16":16,"16+":16,"17":17,"M":15,"MA15+":15,
       "18":18,"18A":18,"R":17,"R18+":18,"NC-17":18,"A":0,"B":12,"B-15":15,"C":18,"D":18,
       "ATP":0,"+13":13,"+16":16,"+18":18,"TP":0,"7":7 };
-    const selectedRating=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()]).find(x=>x!==undefined);
+    // A lower rating from the preferred region must not hide a stricter
+    // known certification elsewhere. The configured age is a minimum, not a
+    // ceiling: choose the strictest recognized TMDB rating across regions.
+    const knownRatings=selected.map(x=>ageMap[String(x.rating||"").trim().toUpperCase()])
+      .filter(x=>x!==undefined);
+    const selectedRating=knownRatings.length?Math.max(...knownRatings):undefined;
     const ageAllowed=selectedRating!==undefined&&selectedRating>=Number(minAgeRating??13)&&selectedRating<=Number(maxAgeRating??99)&&!(hideAllAges&&selectedRating===0);
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
