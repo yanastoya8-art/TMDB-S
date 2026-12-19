@@ -265,7 +265,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=120;
-  const SHARD_WAVE_SIZE=4;
+  const SHARD_WAVE_SIZE=2; // Lower concurrency to avoid TMDB rate-limit bursts.
   const countries=countryInclude.length?["",...countryInclude]:[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   const eligible:any[]=seed?.eligible || [];
