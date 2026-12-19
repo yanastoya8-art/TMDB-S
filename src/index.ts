@@ -269,6 +269,14 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     previousLocal.delete("_prefetch");
     return CACHE_VERSION+":"+path+"?"+canonicalQuery(previousParams)+"&local="+canonicalQuery(previousLocal);
   })();
+  const loadCurrentScanSeed=async()=>{
+    if(!env?.SCAN_STATE) return undefined;
+    try{
+      const stored=await env.SCAN_STATE.get("scan-page:"+scanIdentityKey+":"+String(logicalPage));
+      if(stored){const value=JSON.parse(stored);rememberScanSeed(cacheKey,value);return value;}
+    }catch{/* A cold scan remains possible when durable state is unavailable. */}
+    return undefined;
+  };
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
     if(env?.SCAN_STATE){
@@ -300,6 +308,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }
     return undefined;
   };
+  if(!seed) seed=await loadCurrentScanSeed();
   if(!seed && page>1) seed=await loadPreviousScanSeed();
   const cached=cache.get(cacheKey);
   if(!prefetchExecution){
@@ -508,11 +517,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
+    partial:results.length<30&&hasMore,
     tmdbPagesScanned:shardsScanned,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
-  const shouldCacheResponse=results.length>0 || !hasMore;
+  const shouldCacheResponse=results.length>=30 || !hasMore;
   if(shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   const nextScanSeed={eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
