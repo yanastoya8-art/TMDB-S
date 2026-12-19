@@ -159,6 +159,11 @@ async function tvEpisodeRuntimeValues(id,details,env){
       if(attempt<2) await new Promise(resolve=>setTimeout(resolve,750*Math.pow(2,attempt)));
     }
   }
+  // A missing runtime value is a legitimate failed eligibility check only
+  // when TMDB successfully returned the season payload. A failed request must
+  // propagate so the caller can retry the same Discover page instead of
+  // permanently advancing past this title.
+  if(lastError) throw lastError;
   return [];
 }
 function official(details){
@@ -253,7 +258,19 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const runtimeValues=media==="tv"?await tvEpisodeRuntimeValues(item.id,details,env):[details.runtime];
     const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime??20));
     return {id:String(item.id),eligible:runtimeAllowed,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
-  }catch{return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};}
+  }catch(error){
+    // Do not turn transient TMDB/detail/season failures into permanent
+    // ineligible decisions. The scan endpoint recognizes this marker and
+    // fails the whole upstream page so the same page can be retried.
+    return {
+      id:String(item.id),
+      eligible:false,
+      verificationError:true,
+      error:error instanceof Error?error.message:String(error),
+      seriesYonkisChecked:false,
+      seriesYonkisMatched:false
+    };
+  }
 }
 function obviouslyAnime(item,media){
   if(media!=="tv") return false;
@@ -338,6 +355,18 @@ export default {
             evaluate(item,media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)
           ));
           results.push(...batch);
+          const failed=batch.filter(v=>v.verificationError);
+          if(failed.length){
+            // Preserve cursor correctness: never return a successful scan page
+            // after silently skipping titles whose eligibility could not be
+            // verified. The outer scanner retries this exact page.
+            return Response.json({
+              error:"TMDB title verification failed; retry the same scan page.",
+              retryable:true,
+              failedIds:failed.map(v=>v.id),
+              failures:failed.slice(0,5).map(v=>({id:v.id,error:v.error}))
+            },{status:503,headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+          }
         }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
         const seriesYonkisChecks=results.filter(v=>v.seriesYonkisChecked).length;
