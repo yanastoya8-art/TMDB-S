@@ -275,7 +275,7 @@ export default {
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
           knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
           darkEligibility,darkDiagnostics:{language:darkDetails.original_language,countries:darkDetails.origin_country,
-            companies:(darkDetails.production_companies||[]).map(c=>c.name),runtimes:darkDetails.episode_run_time,
+            companies:(darkDetails.production_companies||[]).map(c=>c.name),genres:(darkDetails.genres||[]).map(g=>({id:g.id,name:g.name})),runtimes:darkDetails.episode_run_time,
             ratings:(darkDetails.content_ratings?.results||[]).filter(x=>["US","DE"].includes(x.iso_3166_1))},
           samples:{tv:tv.slice(0,12).map(x=>x.normalized),movies:movie.slice(0,12).map(x=>x.normalized)}});
       }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"SeriesYonkis check failed"},{status:502});}
