@@ -47,14 +47,15 @@ passes the Spanish-dub check if it has **either** Latino or Castellano audio:
 
 **Self-hosted browser retrieval:** direct Worker requests to RepelisHD
 are blocked by its Cloudflare edge (HTTP 403 / error 1106). TMDB-S therefore
-uses a dedicated Playwright/Chromium relay deployed from the
-`repelis-relay/` directory on Railway. The relay is owned by this project:
+uses a dedicated, self-hosted Playwright/Chromium relay from the
+`repelis-relay/` directory. It can run on a persistent Node/Docker host (for
+example Railway or Render) outside Cloudflare Workers. The relay is owned by this project:
 it has no third-party scraping API, no TinyFish account, and no external API
 key. It accepts only HTTPS URLs on `www1.repelishd.ws` and only the
 `/explorar`, `/ver-serie`, and `/ver-pelicula` paths. Requests are bounded
 to 12 URLs and three concurrent browser pages; retrieved pages are cached for
 six hours. The Cloudflare filter Worker calls the relay through the plain
-`REPELIS_RELAY_URL` deployment variable. If the relay is unavailable, the
+`REPELIS_RELAY_URL` variable in `wrangler-filter.toml` (not a GitHub secret). If the relay is unavailable, the
 Spanish-dub exception fails closed while native English/Spanish titles
 continue to work. Railway's public relay endpoint is intentionally limited
 to RepelisHD page retrieval rather than arbitrary URL fetching.
