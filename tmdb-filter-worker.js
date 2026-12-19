@@ -192,6 +192,39 @@ function isAnime(item,details,media){
   // origin/language or explicit anime metadata.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
+// Normalize TMDB certification labels from different countries into a conservative age floor.
+// Unknown non-empty labels fail closed: an unrecognized rating must never be treated as 13+.
+export function certificationAge(value){
+  const normalized=String(value??"").normalize("NFKC").trim().toUpperCase();
+  if(!normalized) return null;
+  const key=normalized.replace(/[\\s._-]+/g,"");
+  const ages={
+    "0":0,"0+":0,"G":0,"U":0,"TP":0,"ATP":0,"APTA":0,"L":0,"LIVRE":0,
+    "ALL":0,"ALLAGES":0,"EVERYONE":0,"TOUTPUBLIC":0,"TOUSPUBLICS":0,
+    "TVY":0,"TVG":0,
+    "6":6,"6+":6,"7":7,"7+":7,"TVY7":7,"TVY7FV":7,"UA7+":7,"U/A7+":7,
+    "PG":8,
+    "10":10,"10+":10,"TVPG":10,
+    "12":12,"12+":12,"12A":12,"B":12,
+    "13":13,"13+":13,"+13":13,"PG13":13,"UA13+":13,"U/A13+":13,
+    "TV14":14,"14":14,"14+":14,"14A":14,
+    "M":15,"15":15,"15+":15,"MA15+":15,"B15":15,
+    "16":16,"16+":16,"UA16+":16,"U/A16+":16,
+    "TVMA":17,"R":17,"17":17,"17+":17,
+    "18":18,"18+":18,"18A":18,"R18+":18,"NC17":18,"A":18,"C":18,"D":18
+  };
+  return Object.prototype.hasOwnProperty.call(ages,key)?ages[key]:null;
+}
+export function passesCertificationFloor(entries,minAgeRating=13,maxAgeRating=99,hideAllAges=false){
+  const labels=(Array.isArray(entries)?entries:[]).map(value=>String(value??"").trim()).filter(Boolean);
+  if(!labels.length) return false;
+  const ages=labels.map(certificationAge);
+  if(ages.some(age=>age===null)) return false;
+  const minRaw=Number(minAgeRating??13),maxRaw=Number(maxAgeRating??99);
+  const minimum=Number.isFinite(minRaw)?minRaw:13;
+  const maximum=Number.isFinite(maxRaw)?maxRaw:99;
+  return ages.every(age=>age>=minimum&&age<=maximum&&!(hideAllAges&&age===0));
+}
 async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating,hideAllAges,minRuntime,ignoreLanguage){
   try{
     const included=(languageInclude||["en","es"]).map(normalizeLanguage);
@@ -241,23 +274,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const ratingEntries=media==="tv"
       ?ratings.map(x=>x.rating)
       :(ratings.flatMap(x=>(x.release_dates||[]).map(r=>r.certification)));
-    const ageMap={
-      "TV-Y":0,"TV-Y7":7,"TV-Y7-FV":7,"TV-G":0,"TV-PG":10,"TV-14":14,"TV-MA":17,
-      "G":0,"U":0,"TP":0,"ATP":0,"ALL":0,"ALL AGES":0,"EVERYONE":0,
-      "PG":8,"PG-13":13,"12":12,"12A":12,"13":13,"13+":13,"14":14,"14A":14,
-      "15":15,"15+":15,"16":16,"16+":16,"17":17,"M":15,"MA15+":15,
-      "18":18,"18A":18,"R":17,"R18+":18,"NC-17":18,"A":18,"B":12,"B-15":15,"C":18,"D":18,
-      "+13":13,"+16":16,"+18":18,"7":7,
-      "UA 7+":7,"U/A 7+":7,"UA 13+":13,"U/A 13+":13,"UA 16+":16,"U/A 16+":16
-    };
-    const knownRatings=ratingEntries
-      .map(value=>ageMap[String(value||"").trim().toUpperCase()])
-      .filter(value=>value!==undefined);
-    const minAccepted=Number(minAgeRating??13);
-    const maxAccepted=Number(maxAgeRating??99);
-    const ageAllowed=knownRatings.length>0&&knownRatings.every(value=>
-      value>=minAccepted&&value<=maxAccepted&&!(hideAllAges&&value===0)
-    );
+    const ageAllowed=passesCertificationFloor(ratingEntries,minAgeRating,maxAgeRating,hideAllAges);
     const isOfficial=official(details), anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
     if(!otherwiseEligible) return {id:String(item.id),eligible:false,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
