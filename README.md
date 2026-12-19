@@ -25,24 +25,34 @@ curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&lang
 Genre include is deliberately OR-based: a title may match any selected include genre. The browser tester accepts genre words and the Worker maps them to TMDB IDs. Language and country are separate dimensions: language uses `original_language` (defaults to English or Spanish); country uses production origin. Production eligibility is fail-closed: a title must have a TMDB details record containing at least one production company with a non-empty name and valid numeric company ID; missing provenance and company labels explicitly indicating unknown, unofficial, or fan-made production are rejected.
 
 
-### Spanish-dub eligibility via Seriesly
+### Spanish-dub eligibility via RepelisHD
 
-For both `/api/eclipse/tv` and `/api/eclipse/movies`, titles whose TMDB
-`original_language` is English (`en`) or Spanish (`es`) continue through the
-normal language preference rules. Titles with any other original language must
-also have a matching Seriesly title page to be returned:
+RepelisHD is the intended Spanish-audio source for both TV and movies. A title
+passes the Spanish-dub check if it has **either** Latino or Castellano audio:
+`LAT`, `CAS`, or `CAST`. The labels may be concatenated in page text
+(for example, `LATCASSUB`); subtitle-only `SUB` markers do not count.
 
-- TV: `https://seriesly.online/serie/{TMDB_ID}`
-- Movie: `https://seriesly.online/pelicula/{TMDB_ID}`
+- TV discovery: read the RepelisHD catalogue filters
+  `/explorar?t=tv&ver=latino&sort=valoracion&page=N` and
+  `/explorar?t=tv&ver=castellano&sort=valoracion&page=N`, union the TMDB IDs
+  in their `/ver-serie/{TMDB_ID}` links, then apply the remaining filters in
+  TMDB-S.
+- Movies: check the exact `/ver-pelicula/{TMDB_ID}` title page and read its
+  audio-language marker. The RepelisHD ID routes match TMDB IDs, so title
+  matching does not depend on fuzzy name comparisons.
+- TMDB-S remains responsible for year, rating, age certification, runtime,
+  genre, production, country, anime separation, and final result ordering.
+  RepelisHD's verified ordering option is `sort=valoracion`; TMDB remains
+  authoritative for the user's selected year/date ordering.
 
-A matching Seriesly title page is treated as Spanish-dubbed (Latino or
-Castellano), per the Eclipse integration rule. The check is metadata-only: it
-validates the Seriesly canonical title URL and page heading and never reads
-player, embed, or stream links. A failed lookup or unavailable Seriesly page
-fails closed for non-English/non-Spanish originals. Results are cached in
-memory for six hours (failed lookups for five minutes), with at most six
-concurrent lookups. The normal TMDB year, rating, runtime, genre, country,
-production, and certification filters still run before this additional gate.
+**Current access limitation:** RepelisHD's Cloudflare edge returns HTTP 403
+(error 1106) to requests from the catalogue Workers. The live provider lookup
+therefore fails closed for titles that need a Spanish-dub exception until an
+approved fetch relay is configured. English- and Spanish-original titles still
+use the normal native-language rules. The deployment smoke test checks the
+`LAT` / `CAS` / `CAST` OR parser and explicitly skips live RepelisHD
+lookups while this access block remains. Successful lookups are cached for six
+hours; failed lookups and provider blocks are backed off for ten minutes.
 
 ### Browser filter tester
 
@@ -59,6 +69,5 @@ The TV endpoint excludes anime using TMDB animation genre metadata, TV
 `origin_country`, movie production countries, original language, and explicit
 anime keywords. Japanese, Chinese, and Korean animation is routed out of the
 ordinary TV results; Western animation remains eligible when it passes the
-normal content filters. Seriesly eligibility checks both localized and
-original TMDB title variants to avoid false negatives when its page displays
-a different title.
+normal content filters. RepelisHD TV catalogue IDs are matched directly to TMDB IDs; the title-page
+fallback uses the same exact ID mapping.
