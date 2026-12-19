@@ -43,11 +43,10 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   // Split each 20-title TMDB page across two filter-worker invocations.
   // Each invocation can then stay below Cloudflare's per-invocation subrequest cap,
   // including when it has to load the SeriesYonkis catalogue or TV runtimes.
-  const first=await scanPart(0,10);
-  const second=await scanPart(10,10);
+  const [first,second]=await Promise.all([scanPart(0,10),scanPart(10,10)]);
   return {...first,results:[...(first.results||[]),...(second.results||[])]};
 }
-const CACHE_VERSION = "catalogue-v19-stable-seeded-pagination";
+const CACHE_VERSION = "catalogue-v20-metadata-first-parallel-shards";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -295,7 +294,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
   const MAX_TMDB_PAGES_PER_COUNTRY=120;
-  const SHARD_WAVE_SIZE=2; // Lower concurrency to avoid TMDB rate-limit bursts.
+  const SHARD_WAVE_SIZE=3; // MyDubList-style bounded fan-out; each shard is split into two 10-title workers.
   const countries=countryInclude.length?["",...countryInclude]:[""];
   const cursors=seed?.cursors || countries.map(country=>({country,page:1,totalPages:MAX_TMDB_PAGES_PER_COUNTRY,totalResults:0}));
   // Clone the seed array before appending this page. Mutating seed.eligible in place
