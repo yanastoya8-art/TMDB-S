@@ -91,7 +91,27 @@ jobs:
           const fantasy = await get("/api/eclipse/tv", fantasyParams);
           if (!fantasy.body.results.some(x => String(x.id) === "94997")) throw new Error("House of the Dragon is missing from Fantasy/Sci-Fi results.");
           console.log("PASS Fantasy/Sci-Fi:", fantasy.ms + "ms", "House of the Dragon included");
-          console.log("Spanish-dub checks use public SpanishDB catalogues; no provider API key is required.");
+          const spanishDbResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/spanishdb-health", { signal: AbortSignal.timeout(30000) });
+          const spanishDb = await spanishDbResponse.json();
+          if (!spanishDbResponse.ok || !spanishDb.ok ||
+              !Object.values(spanishDb.counts || {}).every(n => Number(n) > 0) ||
+              !spanishDb.knownMatches?.darkTv || !spanishDb.knownMatches?.gladiatorMovie) {
+            throw new Error("SpanishDB catalogue or known dubbed-title matching failed: " + JSON.stringify(spanishDb));
+          }
+          console.log("PASS SpanishDB catalogues and Dark/Gladiator dub matches:", JSON.stringify(spanishDb));
+
+          const movieParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "1994", yearTo: "2026",
+            minRating: "6", minRuntime: "20", languageInclude: "en,es",
+            genreInclude: "fantasy,sci-fi", page: "1"
+          });
+          const movies = await get("/api/eclipse/movies", movieParams);
+          if (movies.body.results?.length !== 30) throw new Error("Movie genre filter did not return 30 eligible titles.");
+          if (movies.body.results.some(x => Number(String(x.release_date || "").slice(0,4)) < 1994 || Number(x.vote_average || 0) < 6)) {
+            throw new Error("Movie results violated year or rating preferences.");
+          }
+          console.log("PASS Movies Fantasy/Sci-Fi:", movies.ms + "ms", "30 eligible titles");
+
           const countryParams = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", minRating: "6",
             minRuntime: "20", languageInclude: "en,es",
