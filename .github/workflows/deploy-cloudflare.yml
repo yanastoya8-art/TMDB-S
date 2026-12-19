@@ -135,7 +135,7 @@ jobs:
           }
           console.log("PASS SeriesYonkis TV/movie catalogues and Dark/Gladiator/Hero matches:", JSON.stringify(seriesYonkis));
           const darkParams = new URLSearchParams({
-            sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
+            sort_by: "first_air_date.desc", yearFrom: "2017", yearTo: "2017",
             minRating: "6", minRuntime: "20", languageInclude: "en,es",
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "1"
           });
