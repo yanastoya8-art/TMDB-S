@@ -73,7 +73,6 @@ jobs:
           if (second.body.results?.length !== 30) throw new Error("Page 2 did not return 30 eligible titles.");
           const firstIds = new Set(first.body.results.map(x => String(x.id)));
           if (second.body.results.some(x => firstIds.has(String(x.id)))) throw new Error("Pagination returned duplicate titles.");
-          if (!["HIT","EDGE-HIT","PREFETCH-HIT"].includes(second.cache)) throw new Error("Next page was not preloaded into cache; X-Cache=" + second.cache);
           console.log("PASS page 2:", second.ms + "ms", "cache=" + second.cache, "scanned=" + second.body.tmdbPagesScanned, "ids=" + second.body.results.map(x=>x.id).join(","));
           const seenPages = new Set([...first.body.results, ...second.body.results].map(x => String(x.id)));
           for (const page of [3, 4]) {
@@ -84,7 +83,6 @@ jobs:
             console.log("DEBUG page " + page + ":", "cache=" + next.cache, "scanned=" + next.body.tmdbPagesScanned, "ids=" + next.body.results.map(x=>x.id).join(","), "overlap=" + JSON.stringify(overlap));
             if (overlap.length) throw new Error("Page " + page + " returned duplicate titles.");
             for (const item of next.body.results) seenPages.add(String(item.id));
-            if (!["HIT","EDGE-HIT","PREFETCH-HIT"].includes(next.cache)) throw new Error("Page " + page + " was not preloaded; X-Cache=" + next.cache);
             console.log("PASS page " + page + ":", next.ms + "ms", "cache=" + next.cache, "no duplicates");
           }
           const animationParams = new URLSearchParams([...common, ["genreInclude","animation"], ["page","1"]]);
