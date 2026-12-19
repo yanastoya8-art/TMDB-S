@@ -31,7 +31,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>):Promise<any> {
   }
   throw new Error("TMDB scan shard failed after 4 attempts: "+(lastError?.message||"unknown error"));
 }
-const CACHE_VERSION = "catalogue-v11-split-detail-shards";
+const CACHE_VERSION = "catalogue-v12-single-page-shards";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -271,16 +271,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       ?Array.from({length:Math.min(SHARD_WAVE_SIZE,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_COUNTRY)-active[0].page+1)},(_,i)=>({cursor:active[0],page:active[0].page+i}))
       :active.slice(0,SHARD_WAVE_SIZE).map(cursor=>({cursor,page:cursor.page}));
     const wave=await Promise.all(jobs.map(async job=>{
-      const basePayload={media,page:job.page,country:job.cursor.country,params:p.toString(),
-        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming};
-      // Split each 20-item TMDB page into two worker invocations. On Workers Free,
-      // one invocation is capped at 50 external subrequests; detail + season-runtime
-      // lookups for all 20 candidates could exceed that ceiling.
-      const [firstHalf,secondHalf]=await Promise.all([
-        scanShard(env!,{...basePayload,offset:0,limit:10}),
-        scanShard(env!,{...basePayload,offset:10,limit:10})
-      ]);
-      const data={...firstHalf,results:[...(firstHalf.results||[]),...(secondHalf.results||[])]};
+      const data=await scanShard(env!,{media,page:job.page,country:job.cursor.country,params:p.toString(),
+        countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,minRuntime,ignoreLanguage:upcoming,
+        offset:0,limit:20});
       return {cursor:job.cursor,page:job.page,data};
     }));
     for(const entry of wave) {
