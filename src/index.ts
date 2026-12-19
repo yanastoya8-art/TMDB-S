@@ -549,7 +549,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
   if(results.length>=30||!hasMore) prefetchNext({eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,countryWaveOffset});
-  return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
+  return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","Cache-Control":shouldCacheResponse?"public, max-age=300":"no-store","X-Cache":"MISS"}});
 }
 export default {
   async fetch(request:Request,env:Env,ctx:ExecutionContext):Promise<Response> {
