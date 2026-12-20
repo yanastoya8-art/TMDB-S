@@ -529,16 +529,22 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
   )].sort((a,b)=>(b as number)-(a as number));
   const useSeriesYonkisSource=!upcoming&&languageInclude.includes("es")&&!languageExclude.includes("es");
+  // TMDB's with_origin_country accepts exactly one country code. A single
+  // unscoped stream followed by local country filtering can spend hundreds of
+  // pages on high-rated titles from unselected markets before finding enough
+  // eligible results. Keep one independently paginated stream per selected
+  // market, then merge and globally sort the verified results.
+  const scanCountries:string[]=media==="tv"&&countryInclude.length?countryInclude:[""];
   const cursors=seed?.cursors || [
-    ...scanYears.map(year=>({
-    country:"",year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
+    ...scanYears.flatMap(year=>scanCountries.map(country=>({
+    country,year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
     // Year partitions provide a safe sort upper/lower bound before their first
     // TMDB page is scanned. This lets date sorts skip years that cannot beat
     // the current page cutoff instead of fanning out across every year.
     boundary:year!==null&&initialSortField===dateSortField
       ?(initialSortDirection===-1?String(year)+"-12-31":String(year)+"-01-01")
       :null
-    })),
+    }))),
     ...(useSeriesYonkisSource?[{source:"seriesyonkis",country:"",year:null,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:null}]:[])
   ];
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
