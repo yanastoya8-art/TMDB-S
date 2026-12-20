@@ -1,4 +1,4 @@
-const CACHE_TTL=6*60*60*1000;
+const CACHE_TTL=24*60*60*1000;
 const cache=new Map();
 const spanishAudioCache=new Map();
 const SPANISH_AUDIO_TTL=6*60*60*1000;
@@ -103,8 +103,8 @@ async function scanSeriesYonkis(body,media,env){
   const batch=unique.slice((page-1)*20,page*20);
   const results=[];
   let checks=0,matches=0;
-  for(let offset=0;offset<batch.length;offset+=2){
-    const batchItems=batch.slice(offset,offset+2);
+  for(let offset=0;offset<batch.length;offset+=8){
+    const batchItems=batch.slice(offset,offset+8);
     const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env)));
     const checked=await Promise.all(batchItems.map((item,index)=>evaluate({
       ...(detailRows[index]||{}),...item,
@@ -216,7 +216,7 @@ async function tmdbDetails(media,id,env){
         // Discover can contain stale/deleted IDs. A definitive TMDB 404 is
         // not transient: discard that candidate instead of failing the whole
         // scan page and retrying the same permanently missing title forever.
-        if(response.status===404) return null;
+        if(response.status===404){detailsCache.set(cacheKey,{value:null,expires:Date.now()+15*60*1000});return null;}
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
         if(response.status!==429&&response.status<500) throw lastError;
         const retryDelay=tmdbRetryDelay(response,attempt);
@@ -561,7 +561,7 @@ export default {
         const results=[];
         // Verify two titles at a time inside this single page-level service call.
         // Request pacing remains local to each fetch; no shared global waiter queue.
-        const DETAIL_CONCURRENCY=2;
+        const DETAIL_CONCURRENCY=8;
         for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
           const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
