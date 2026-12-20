@@ -259,11 +259,12 @@ export function passesCertificationFloor(entries,minAgeRating=13,maxAgeRating=99
   const maximum=Number.isFinite(maxRaw)?maxRaw:99;
   return ages.every(age=>age>=minimum&&age<=maximum&&!(hideAllAges&&age===0));
 }
-// Prefer Canada, then Spain, South Korea, Japan and China. Each country's
-// ratings are kept separate; fall back only when the earlier country has no
-// recognized certification, and never infer an age from an unknown label.
+// Canada is authoritative when it has a recognized rating; Spain is the
+// first fallback. If neither market has a rating, use the title's own origin
+// market before considering other TMDB markets. This keeps imported foreign
+// titles (for example, a German show with a verified Spanish dub) age-checkable
+// without silently treating a missing Canadian/Spanish rating as 13+.
 export function preferredCertificationEntries(media,details){
-  const countries=["CA","ES","KR","JP","CN"];
   const entriesFor=(country)=>{
     if(media==="tv"){
       return (details?.content_ratings?.results||[])
@@ -274,6 +275,14 @@ export function preferredCertificationEntries(media,details){
       .filter(entry=>String(entry?.iso_3166_1||"").toUpperCase()===country)
       .flatMap(entry=>(entry?.release_dates||[]).map(release=>String(release?.certification??"").trim()).filter(Boolean));
   };
+  const originCountries=media==="tv"
+    ?(details?.origin_country||[])
+    :(details?.production_countries||[]).map(entry=>entry?.iso_3166_1);
+  const availableCountries=media==="tv"
+    ?(details?.content_ratings?.results||[]).map(entry=>entry?.iso_3166_1)
+    :(details?.release_dates?.results||[]).map(entry=>entry?.iso_3166_1);
+  const countries=[...new Set(["CA","ES",...originCountries,...availableCountries]
+    .map(country=>String(country||"").toUpperCase()).filter(Boolean))];
   for(const country of countries){
     const entries=entriesFor(country);
     if(entries.some(entry=>certificationAge(entry)!==null)) return entries;
