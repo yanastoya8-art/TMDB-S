@@ -63,19 +63,29 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
         body:JSON.stringify({...payload,pages}),signal:AbortSignal.timeout(45_000)
       }));
       if(response.ok) return await response.json();
+      const retryAfter=response.headers.get("Retry-After")||"";
       const detail=(await response.text()).slice(0,240);
       lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
       if(response.status!==429 && response.status!==500 && response.status!==502 && response.status!==503 && response.status!==504) throw lastError;
+      const seconds=Number(retryAfter);
+      const retryDate=retryAfter?Date.parse(retryAfter):NaN;
+      const retryDelay=retryAfter&&Number.isFinite(seconds)&&seconds>0
+        ?Math.min(8000,Math.max(1000,seconds*1000))
+        :Number.isFinite(retryDate)&&retryDate>Date.now()
+          ?Math.min(8000,Math.max(1000,retryDate-Date.now()))
+          :Math.min(6000,1500*Math.pow(2,attempt));
+      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,retryDelay));
+      continue;
     } catch(error) {
       lastError=error instanceof Error?error:new Error(String(error));
       if(/Too many subrequests|subrequest limit/i.test(lastError.message)) throw lastError;
+      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));
     }
-    if(attempt<2) await new Promise(resolve=>setTimeout(resolve,350*Math.pow(2,attempt)));
   }
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v71-reconciled-page-cursors";
+const CACHE_VERSION = "catalogue-v72-tmdb-throttled-retries";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
