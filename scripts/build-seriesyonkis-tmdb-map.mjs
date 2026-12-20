@@ -102,6 +102,7 @@ for (const media of ["tv", "movie"]) {
     mapped.set(entry.key, {
       key: entry.key, normalized: entry.normalized, year: entry.year || null,
       id: Number(item.id), title: item.title || item.name || item.original_title || item.original_name,
+      original_title: item.original_title || item.original_name || "",
       release_date: item.release_date || item.first_air_date || "",
       original_language: item.original_language || "",
       origin_country: item.origin_country || [],
