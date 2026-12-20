@@ -75,7 +75,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v70-bounded-detail-retries";
+const CACHE_VERSION = "catalogue-v71-reconciled-page-cursors";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -384,7 +384,36 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     return best;
   };
   if(!seed) seed=await loadCurrentScanSeed();
-  if(!seed && page>1) seed=await loadPreviousScanSeed();
+  if(page>1) {
+    // Always reconcile a logical page with the preceding page's authoritative
+    // publication snapshot, even when this page already has a prefetched or
+    // partially resumed cursor. Otherwise a stale page-N seed can omit the
+    // IDs published by page N-1 and repeat those titles.
+    const previousSeed=await loadPreviousScanSeed();
+    if(previousSeed) {
+      if(!seed) seed=previousSeed;
+      else {
+        const mergedEligible=new Map<string,any>();
+        for(const item of [...(Array.isArray(previousSeed.eligible)?previousSeed.eligible:[]),
+                           ...(Array.isArray(seed.eligible)?seed.eligible:[])]) {
+          if(item?.id!==undefined&&item?.id!==null) mergedEligible.set(String(item.id),item);
+        }
+        const preferred=seedProgress(previousSeed)>seedProgress(seed)?previousSeed:seed;
+        seed={
+          ...previousSeed,
+          ...seed,
+          ...preferred,
+          eligible:[...mergedEligible.values()],
+          publishedIds:[...new Set([
+            ...(Array.isArray(previousSeed.publishedIds)?previousSeed.publishedIds.map(String):[]),
+            ...(Array.isArray(seed.publishedIds)?seed.publishedIds.map(String):[])
+          ])],
+          seriesYonkisChecks:Math.max(Number(previousSeed.seriesYonkisChecks||0),Number(seed.seriesYonkisChecks||0)),
+          seriesYonkisMatches:Math.max(Number(previousSeed.seriesYonkisMatches||0),Number(seed.seriesYonkisMatches||0))
+        };
+      }
+    }
+  }
   const cached=cache.get(cacheKey);
   if(!prefetchExecution){
     const pending=inFlightPrefetch.get(cacheKey);
