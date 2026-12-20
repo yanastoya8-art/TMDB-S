@@ -189,8 +189,8 @@ jobs:
           const mappingResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/seriesyonkis-map-health", { signal: AbortSignal.timeout(60000) });
           const mapping = await mappingResponse.json();
           if (!mappingResponse.ok || !mapping.ok ||
-              Number(mapping.mappings?.tv?.version || 0) !== 3 ||
-              Number(mapping.mappings?.movie?.version || 0) !== 3 ||
+              Number(mapping.mappings?.tv?.version || 0) !== 4 ||
+              Number(mapping.mappings?.movie?.version || 0) !== 4 ||
               Number(mapping.mappings?.tv?.mapped || 0) < 300 ||
               Number(mapping.mappings?.movie?.mapped || 0) < 1000 ||
               !mapping.knownMapped?.darkTv ||
