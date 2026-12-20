@@ -59,7 +59,7 @@ async function mapLimit(items, limit, callback) {
       const index = cursor++;
       if (index >= items.length) return;
       try { await callback(items[index], index); }
-      catch (error) { failed++; console.error("Mapping failed", items[index].normalized, error?.message || error); }
+      catch (error) { failed++; const entry = items[index]; unmatched.set(entry.key, { key: entry.key, normalized: entry.normalized, year: entry.year || null, attemptedAt: Date.now(), reason: "request-failed", error: String(error?.message || error).slice(0, 300) }); console.error("Mapping failed", entry.normalized, error?.message || error); }
       if ((index + 1) % 100 === 0) console.log("Progress", index + 1, "/", items.length, "failed", failed);
     }
   }));
@@ -85,7 +85,7 @@ for (const media of ["tv", "movie"]) {
   const mapped = new Map((previous.entries || []).filter(item => currentKeys.has(item.key)).map(item => [item.key, item]));
   const unmatched = new Map((previous.unmatched || []).filter(item => currentKeys.has(item.key)).map(item => [item.key, item]));
   const todo = currentEntries.filter(entry => !mapped.has(entry.key) &&
-    (retryAllUnmatched || !unmatched.has(entry.key) || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
+    (retryAllUnmatched || !unmatched.has(entry.key) || unmatched.get(entry.key)?.reason === "request-failed" || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
   console.log(media, "snapshot", snapshot.entries.length, "already mapped", mapped.size, "to map", todo.length);
   const failed = await mapLimit(todo, 6, async entry => {
     const data = await tmdbSearch(media, entry);
