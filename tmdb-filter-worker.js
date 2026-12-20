@@ -431,7 +431,7 @@ export default {
         // keeping TMDB bursts bounded (and the same total subrequest count).
         // Detail responses are edge-cached, so subsequent pages/retries are
         // substantially cheaper without relaxing any eligibility checks.
-        const DETAIL_CONCURRENCY=4;
+        const DETAIL_CONCURRENCY=2;
         for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
           const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
