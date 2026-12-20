@@ -5,6 +5,7 @@ const SPANISH_AUDIO_TTL=6*60*60*1000;
 const seriesYonkisCatalogueCache=new Map();
 const seriesYonkisCatalogueIndexCache=new Map();
 const seriesYonkisCatalogueLoads=new Map();
+const seriesYonkisTmdbMapCache=new Map();
 const seasonRuntimeCache=new Map();
 const seriesYonkisEdgeCache=globalThis.caches?.default;
 const SERIESYONKIS_TTL=12*60*60*1000;
@@ -44,6 +45,82 @@ async function loadSeriesYonkisCatalogue(media,env){
   })();
   seriesYonkisCatalogueLoads.set(key,load);
   try{return await load;}finally{if(seriesYonkisCatalogueLoads.get(key)===load)seriesYonkisCatalogueLoads.delete(key);}
+}
+async function loadSeriesYonkisTmdbMap(media,env){
+  const key=media==="movie"?"movie":"tv";
+  const cached=seriesYonkisTmdbMapCache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.payload;
+  const response=await env.ASSETS.fetch(new Request(new URL("/seriesyonkis/tmdb-map-"+key+".json","https://assets.local")));
+  if(!response.ok) throw new Error("SeriesYonkis TMDB mapping asset is not available for "+key+" (HTTP "+response.status+")");
+  const payload=await response.json();
+  if(!Array.isArray(payload.entries)||!payload.entries.length) throw new Error("SeriesYonkis TMDB mapping is empty or invalid for "+key);
+  seriesYonkisTmdbMapCache.set(key,{payload,expires:Date.now()+SERIESYONKIS_TTL});
+  return payload;
+}
+function seriesYonkisSortValue(item,field,media){
+  if(field==="primary_release_date"||field==="release_date") return String(item.release_date||"");
+  if(field==="first_air_date") return String(item.first_air_date||item.release_date||"");
+  if(field==="title") return String(item.title||item.name||"");
+  if(field==="name") return String(item.name||item.title||"");
+  if(field==="original_title") return String(item.original_title||item.title||"");
+  if(field==="original_name") return String(item.original_name||item.name||"");
+  const value=Number(item[field]);
+  return Number.isFinite(value)?value:0;
+}
+async function scanSeriesYonkis(body,media,env){
+  const payload=await loadSeriesYonkisTmdbMap(media,env);
+  const params=new URLSearchParams(String(body.params||""));
+  const sortBy=String(params.get("sort_by")||"popularity.desc");
+  const [sortField,direction]=sortBy.split(".");
+  const desc=direction==="desc";
+  const minDate=params.get(media==="movie"?"primary_release_date.gte":"first_air_date.gte")||"";
+  const maxDate=params.get(media==="movie"?"primary_release_date.lte":"first_air_date.lte")||"";
+  const includeGenres=(params.get("with_genres")||"").split(/[|,]/).filter(Boolean);
+  const excludeGenres=(params.get("without_genres")||"").split(/[|,]/).filter(Boolean);
+  const candidates=(payload.entries||[]).filter(item=>{
+    if(["en","es"].includes(normalizeLanguage(item.original_language))) return false;
+    const date=String(item.release_date||"");
+    if(minDate&&date<minDate) return false;
+    if(maxDate&&date>maxDate) return false;
+    if(Number(params.get("vote_average.gte")||0)>Number(item.vote_average||0)) return false;
+    const genres=(item.genre_ids||[]).map(String);
+    if(includeGenres.length&&!includeGenres.some(id=>genres.includes(id))) return false;
+    if(excludeGenres.some(id=>genres.includes(id))) return false;
+    return true;
+  });
+  const unique=[...new Map(candidates.map(item=>[String(item.id),item])).values()];
+  unique.sort((a,b)=>{
+    const av=seriesYonkisSortValue(a,sortField,media),bv=seriesYonkisSortValue(b,sortField,media);
+    const cmp=typeof av==="number"&&typeof bv==="number"?av-bv:String(av).localeCompare(String(bv),undefined,{sensitivity:"base"});
+    return (desc?-cmp:cmp)||Number(a.id)-Number(b.id);
+  });
+  const totalPages=Math.max(1,Math.ceil(unique.length/20));
+  const page=Math.max(1,Math.min(totalPages,Number(body.page)||1));
+  const batch=unique.slice((page-1)*20,page*20);
+  const results=[];
+  let checks=0,matches=0;
+  for(let offset=0;offset<batch.length;offset+=2){
+    const checked=await Promise.all(batch.slice(offset,offset+2).map(item=>evaluate({
+      ...item,
+      title:media==="movie"?item.title:undefined,
+      name:media==="tv"?item.title:undefined,
+      original_title:media==="movie"?item.original_title:undefined,
+      original_name:media==="tv"?item.original_title:undefined,
+      first_air_date:media==="tv"?item.release_date:undefined,
+      seriesyonkisMapped:true
+    },media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)));
+    checks+=checked.filter(item=>item.seriesYonkisChecked).length;
+    matches+=checked.filter(item=>item.seriesYonkisMatched).length;
+    const failed=checked.filter(item=>item.verificationError);
+    if(failed.length) return {error:"SeriesYonkis mapped-title verification failed.",retryable:true,failedIds:failed.map(item=>item.id)};
+    results.push(...checked.filter(item=>item.eligible));
+  }
+  const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
+  const sortBoundary=boundaryValues.length?boundaryValues.reduce((best,value)=>{
+    const comparison=typeof best==="number"&&typeof value==="number"?value-best:String(value).localeCompare(String(best),undefined,{sensitivity:"base"});
+    return desc?(comparison<0?value:best):(comparison>0?value:best);
+  }):null;
+  return {page,total_pages:totalPages,total_results:unique.length,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,results};
 }
 async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
@@ -315,7 +392,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // fallback when TMDB has no verified production company.
     const seriesYonkisChecked=needsSpanishAudio||!tmdbOfficial;
     const seriesYonkisMatched=seriesYonkisChecked
-      ? await hasSpanishDub(media,{...item,translations:details.translations,alternative_titles:details.alternative_titles},env)
+      ? (item.seriesyonkisMapped===true || await hasSpanishDub(media,{...item,translations:details.translations,alternative_titles:details.alternative_titles},env))
       : false;
     const spanishAudio=needsSpanishAudio&&seriesYonkisMatched;
     const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
@@ -474,6 +551,15 @@ export default {
           results:batchItems.filter(item=>eligibleIds.has(String(item.id)))});
       }
       return Response.json({pages:pageResults},{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+    }
+    if(url.pathname==="/scan-seriesyonkis"){
+      try{
+        const result=await scanSeriesYonkis(body,media,env);
+        if(result.error) return Response.json(result,{status:503,headers:{"cache-control":"no-store","retry-after":"4"}});
+        return Response.json(result,{headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+      }catch(error){
+        return Response.json({error:error instanceof Error?error.message:"SeriesYonkis scan failed"},{status:502});
+      }
     }
     if(url.pathname!=="/batch") return Response.json({error:"Not found"},{status:404});
     if(!Array.isArray(body.items)||body.items.length>20)return Response.json({error:"Batch must contain 1-20 titles."},{status:400});
