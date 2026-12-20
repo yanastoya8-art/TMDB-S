@@ -172,16 +172,40 @@ jobs:
             throw new Error("SeriesYonkis catalogues or known title matching failed: " + JSON.stringify(seriesYonkis));
           }
           console.log("PASS SeriesYonkis TV/movie catalogues and Dark/Gladiator/Hero matches:", JSON.stringify(seriesYonkis));
-          const darkParams = new URLSearchParams({
-            sort_by: "first_air_date.desc", yearFrom: "2017", yearTo: "2017",
-            minRating: "6", minRuntime: "20", languageInclude: "en,es",
-            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "1"
-          });
-          const darkResults = await getComplete("/api/eclipse/tv", darkParams, "SeriesYonkis Dark eligibility");
-          if (!darkResults.body.results.some(x => String(x.id) === "70523")) {
-            throw new Error("SeriesYonkis-listed German-language Dark did not pass the dubbed-country fallback.");
+          if (!seriesYonkis.darkEligibility?.eligible || !seriesYonkis.darkEligibility?.seriesYonkisMatched) {
+            throw new Error("SeriesYonkis-first foreign-language qualification failed for Dark: " + JSON.stringify(seriesYonkis.darkEligibility));
           }
-          console.log("PASS SeriesYonkis country fallback: Dark included among", darkResults.body.results.length, "eligible titles");
+          console.log("PASS SeriesYonkis-first Dark qualification:", JSON.stringify(seriesYonkis.darkEligibility));
+
+          const mappingResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/seriesyonkis-map-health", { signal: AbortSignal.timeout(60000) });
+          const mapping = await mappingResponse.json();
+          if (!mappingResponse.ok || !mapping.ok ||
+              Number(mapping.mappings?.tv?.mapped || 0) < 300 ||
+              Number(mapping.mappings?.movie?.mapped || 0) < 1000) {
+            throw new Error("SeriesYonkis-to-TMDB ID mapping is incomplete: " + JSON.stringify(mapping));
+          }
+          console.log("PASS persistent SeriesYonkis-to-TMDB mappings:", JSON.stringify(mapping.mappings));
+
+          const certificationResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/certification-health", { signal: AbortSignal.timeout(30000) });
+          const certification = await certificationResponse.json();
+          if (!certificationResponse.ok || !certification.ok ||
+              certification.recognized?.["전체관람가"] !== 0 ||
+              certification.recognized?.["15세이상관람가"] !== 15 ||
+              certification.recognized?.["PG12"] !== 12 ||
+              certification.recognized?.["R15+"] !== 15 ||
+              certification.recognized?.["13+"] !== 13 ||
+              certification.recognized?.["18+"] !== 18 ||
+              certification.recognized?.["普遍级"] !== 0 ||
+              certification.recognized?.["适合所有年龄"] !== 0 ||
+              certification.recognized?.["儿童不宜"] !== 12 ||
+              certification.precedence?.canadaFirst?.[0] !== "12" ||
+              certification.precedence?.koreaAfterSpain?.[0] !== "15세이상관람가" ||
+              certification.precedence?.turkeyFallback?.[0] !== "18+" ||
+              certification.precedence?.japanBeforeChina?.[0] !== "R15+" ||
+              certification.precedence?.chinaFallback?.[0] !== "儿童不宜") {
+            throw new Error("International certification mapping or precedence failed: " + JSON.stringify(certification));
+          }
+          console.log("PASS Canada/Spain/Korea/Turkey/Japan/China certification fallbacks:", JSON.stringify(certification.precedence));
 
           const movieParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "1994", yearTo: "2026",
