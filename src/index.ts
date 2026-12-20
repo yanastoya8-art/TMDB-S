@@ -75,7 +75,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v67-seriesyonkis-production-asia-certifications";
+const CACHE_VERSION = "catalogue-v68-bounded-runtime-shard-batches";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -438,7 +438,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  const MAX_SCAN_SHARDS_PER_INVOCATION=12;
+  const MAX_SCAN_SHARDS_PER_INVOCATION=8;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SHARD_WAVE_SIZE=4; // Run the same bounded shard budget in fewer waves to reduce wall-clock latency.
