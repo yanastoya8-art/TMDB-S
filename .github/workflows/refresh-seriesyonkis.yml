@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "scripts/update-seriesyonkis-catalogue.mjs"
+      - "scripts/build-seriesyonkis-tmdb-map.mjs"
       - "tmdb-filter-worker.js"
       - "wrangler-filter.toml"
       - ".github/workflows/refresh-seriesyonkis.yml"
