@@ -83,10 +83,17 @@ const detailsCache=new Map();
 // Share a small request queue across overlapping Worker requests. A per-scan
 // batch limit alone is insufficient because several scans can hit TMDB at once.
 let activeTmdbRequests=0;
+let lastTmdbRequestAt=0;
+const TMDB_REQUEST_INTERVAL_MS=350;
 const tmdbRequestWaiters=[];
 async function acquireTmdbRequestSlot(){
-  if(activeTmdbRequests<2){activeTmdbRequests++;return;}
-  await new Promise(resolve=>tmdbRequestWaiters.push(resolve));
+  if(activeTmdbRequests<1) activeTmdbRequests++;
+  else await new Promise(resolve=>tmdbRequestWaiters.push(resolve));
+  // Keep a steady request cadence even when multiple catalogue scans overlap
+  // inside the same isolate; concurrency alone still permits bursty 429s.
+  const wait=Math.max(0,lastTmdbRequestAt+TMDB_REQUEST_INTERVAL_MS-Date.now());
+  if(wait) await new Promise(resolve=>setTimeout(resolve,wait));
+  lastTmdbRequestAt=Date.now();
 }
 function releaseTmdbRequestSlot(){
   const next=tmdbRequestWaiters.shift();
@@ -101,10 +108,10 @@ async function fetchTmdbWithLimit(url,options){
 function tmdbRetryDelay(response,attempt){
   const header=String(response?.headers?.get("Retry-After")||"").trim();
   const seconds=Number(header);
-  if(header&&Number.isFinite(seconds)&&seconds>0) return Math.min(30000,seconds*1000);
+  if(header&&Number.isFinite(seconds)&&seconds>0) return Math.min(8000,Math.max(1000,seconds*1000));
   const date=header?Date.parse(header):NaN;
-  if(Number.isFinite(date)&&date>Date.now()) return Math.min(30000,date-Date.now());
-  return Math.min(15000,2000*Math.pow(2,attempt));
+  if(Number.isFinite(date)&&date>Date.now()) return Math.min(8000,Math.max(1000,date-Date.now()));
+  return Math.min(6000,1500*Math.pow(2,attempt));
 }
 async function tmdbDetails(media,id,env){
   const cacheKey=media+":"+String(id);
@@ -115,11 +122,12 @@ async function tmdbDetails(media,id,env){
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
   let lastError;
-  for(let attempt=0;attempt<2;attempt++){
+  for(let attempt=0;attempt<3;attempt++){
+    let retryDelay=0;
     try{
       const response=await fetchTmdbWithLimit(url,{
         headers:{accept:"application/json"},
-        signal:AbortSignal.timeout(8000),
+        signal:AbortSignal.timeout(6000),
         // TMDB detail payloads are shared across users and filter profiles.
         // Cache at Cloudflare's edge as well as in isolate memory so a cold
         // Worker instance does not repeat hundreds of identical detail calls.
@@ -133,8 +141,8 @@ async function tmdbDetails(media,id,env){
         if(response.status===404) return null;
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
         if(response.status!==429&&response.status<500) throw lastError;
-        const delay=Math.min(2000,tmdbRetryDelay(response,attempt));
-        if(attempt<1) await new Promise(resolve=>setTimeout(resolve,delay));
+        retryDelay=tmdbRetryDelay(response,attempt);
+        if(attempt<2) await new Promise(resolve=>setTimeout(resolve,retryDelay));
         continue;
       }
       const details=JSON.parse(text);
@@ -143,7 +151,7 @@ async function tmdbDetails(media,id,env){
     }catch(error){
       lastError=error instanceof Error?error:new Error(String(error));
       if(lastError.message.startsWith("TMDB details HTTP ")&&!/HTTP (429|5\\d\\d):/.test(lastError.message)) throw lastError;
-      if(attempt<1) await new Promise(resolve=>setTimeout(resolve,1000));
+      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,Math.min(4000,1000*Math.pow(2,attempt))));
     }
   }
   throw lastError||new Error("TMDB details request failed");
@@ -440,7 +448,7 @@ export default {
         // keeping TMDB bursts bounded (and the same total subrequest count).
         // Detail responses are edge-cached, so subsequent pages/retries are
         // substantially cheaper without relaxing any eligibility checks.
-        const DETAIL_CONCURRENCY=2;
+        const DETAIL_CONCURRENCY=1;
         for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
           const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
