@@ -127,6 +127,10 @@ async function tmdbDetails(media,id,env){
       });
       const text=await response.text();
       if(!response.ok){
+        // Discover can contain stale/deleted IDs. A definitive TMDB 404 is
+        // not transient: discard that candidate instead of failing the whole
+        // scan page and retrying the same permanently missing title forever.
+        if(response.status===404) return null;
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
         if(response.status!==429&&response.status<500) throw lastError;
         const delay=tmdbRetryDelay(response,attempt);
@@ -299,6 +303,9 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // checking them first could cache a false negative and hide a valid Spanish
     // title alias on this page or any later resumed page.
     const details=await tmdbDetails(media,item.id,env);
+    // A missing TMDB resource is an ineligible stale Discover candidate, not
+    // a verification outage. Keep scanning the rest of the page normally.
+    if(!details) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
     const tmdbOfficial=official(details);
     // A SeriesYonkis catalogue match is also an accepted proof that the title
     // has an official production, even when TMDB omits production companies.
