@@ -85,13 +85,18 @@ const detailsCache=new Map();
 let activeTmdbRequests=0;
 let lastTmdbRequestAt=0;
 const TMDB_REQUEST_INTERVAL_MS=350;
+const MAX_ACTIVE_TMDB_REQUESTS=2;
+let nextTmdbRequestAt=0;
 const tmdbRequestWaiters=[];
 async function acquireTmdbRequestSlot(){
-  if(activeTmdbRequests<1) activeTmdbRequests++;
+  if(activeTmdbRequests<MAX_ACTIVE_TMDB_REQUESTS) activeTmdbRequests++;
   else await new Promise(resolve=>tmdbRequestWaiters.push(resolve));
-  // Keep a steady request cadence even when multiple catalogue scans overlap
-  // inside the same isolate; concurrency alone still permits bursty 429s.
-  const wait=Math.max(0,lastTmdbRequestAt+TMDB_REQUEST_INTERVAL_MS-Date.now());
+  // Reserve a staggered start slot while allowing two slow TMDB responses
+  // to overlap. This avoids serial multi-title batches exceeding the Worker
+  // wall-clock budget without creating a burst of simultaneous requests.
+  const scheduledAt=Math.max(Date.now(),nextTmdbRequestAt);
+  nextTmdbRequestAt=scheduledAt+TMDB_REQUEST_INTERVAL_MS;
+  const wait=Math.max(0,scheduledAt-Date.now());
   if(wait) await new Promise(resolve=>setTimeout(resolve,wait));
   lastTmdbRequestAt=Date.now();
 }
@@ -447,7 +452,7 @@ export default {
         // keeping TMDB bursts bounded (and the same total subrequest count).
         // Detail responses are edge-cached, so subsequent pages/retries are
         // substantially cheaper without relaxing any eligibility checks.
-        const DETAIL_CONCURRENCY=1;
+        const DETAIL_CONCURRENCY=2;
         for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
           const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
