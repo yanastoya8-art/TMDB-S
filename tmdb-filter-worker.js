@@ -77,8 +77,12 @@ async function scanSeriesYonkis(body,media,env){
   const maxDate=params.get(media==="movie"?"primary_release_date.lte":"first_air_date.lte")||"";
   const includeGenres=(params.get("with_genres")||"").split(/[|,]/).filter(Boolean);
   const excludeGenres=(params.get("without_genres")||"").split(/[|,]/).filter(Boolean);
+  const preferredCountries=(body.countryInclude||[]).map(value=>String(value).toUpperCase());
   const candidates=(payload.entries||[]).filter(item=>{
-    if(["en","es"].includes(normalizeLanguage(item.original_language))) return false;
+    const native=["en","es"].includes(normalizeLanguage(item.original_language));
+    const itemCountries=(item.origin_country||[]).map(value=>String(value).toUpperCase());
+    const outsideTvRegion=media==="tv"&&preferredCountries.length>0&&!itemCountries.some(country=>preferredCountries.includes(country));
+    if(native&&!outsideTvRegion) return false;
     const date=String(item.release_date||"");
     if(minDate&&date<minDate) return false;
     if(maxDate&&date>maxDate) return false;
