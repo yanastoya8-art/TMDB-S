@@ -22,6 +22,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,11 +30,15 @@ jobs:
           node-version: "22"
       - name: Build TV and movie sitemap snapshots
         run: node scripts/update-seriesyonkis-catalogue.mjs
-      - name: Commit refreshed static assets
+      - name: Build incremental SeriesYonkis to TMDB ID mappings
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: node scripts/build-seriesyonkis-tmdb-map.mjs
+      - name: Commit refreshed static assets and mappings
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/seriesyonkis/catalogue-tv.json public/seriesyonkis/catalogue-movie.json
+          git add public/seriesyonkis/catalogue-tv.json public/seriesyonkis/catalogue-movie.json public/seriesyonkis/tmdb-map-tv.json public/seriesyonkis/tmdb-map-movie.json
           if git diff --cached --quiet; then
             echo "SeriesYonkis snapshots are unchanged."
             exit 0
