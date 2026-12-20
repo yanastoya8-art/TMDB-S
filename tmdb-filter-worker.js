@@ -201,7 +201,7 @@ function isAnime(item,details,media){
 export function certificationAge(value){
   const normalized=String(value??"").normalize("NFKC").trim().toUpperCase();
   if(!normalized) return null;
-  const key=normalized.replace(/[\\s._-]+/g,"");
+  const key=normalized.replace(/\s+/g,"").replace(/[._-]+/g,"");
   const ages={
     "0":0,"0+":0,"G":0,"U":0,"TP":0,"ATP":0,"APTA":0,"L":0,"LIVRE":0,
     "ALL":0,"ALLAGES":0,"EVERYONE":0,"TOUTPUBLIC":0,"TOUSPUBLICS":0,
@@ -210,7 +210,7 @@ export function certificationAge(value){
     "PG":8,"IIA":8,
     "10":10,"10+":10,"TVPG":10,
     "12":12,"12+":12,"12A":12,"B":12,"PG12":12,"12세":12,"12세이상":12,"12세이상관람가":12,
-    "IIB":12,"儿童不宜":12,
+    "IIB":15,"儿童不宜":12,
     "13":13,"13+":13,"+13":13,"PG13":13,"UA13+":13,"U/A13+":13,
     "TV14":14,"14":14,"14+":14,"14A":14,
     "M":15,"15":15,"15+":15,"MA15+":15,"B15":15,"R15+":15,"R15":15,"15세":15,"15세이상":15,"15세이상관람가":15,
