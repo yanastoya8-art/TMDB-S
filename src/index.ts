@@ -96,6 +96,31 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   return {pages:pages.map(page=>merged.get(page)).filter(Boolean)};
 }
+async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page:number):Promise<any>{
+  let lastError:Error|undefined;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-seriesyonkis",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({...payload,page}),signal:AbortSignal.timeout(120_000)
+      }));
+      if(!response.ok){
+        const detail=(await response.text()).slice(0,500);
+        lastError=new Error("SeriesYonkis mapped scan HTTP "+response.status+(detail?": "+detail:""));
+        if(response.status!==429&&response.status!==500&&response.status!==502&&response.status!==503&&response.status!==504) throw lastError;
+        if(attempt<2) await new Promise(resolve=>setTimeout(resolve,1500*Math.pow(2,attempt)));
+        continue;
+      }
+      const data=await response.json() as any;
+      if(data?.error) throw new Error(String(data.error));
+      return {pages:[data]};
+    }catch(error){
+      lastError=error instanceof Error?error:new Error(String(error));
+      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));
+    }
+  }
+  throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
+}
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
 const CACHE_VERSION = "catalogue-v76-international-certification-fallbacks";
 const TTL = 5 * 60_000;
@@ -503,7 +528,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
   )].sort((a,b)=>(b as number)-(a as number));
-  const cursors=seed?.cursors || scanYears.map(year=>({
+  const useSeriesYonkisSource=!upcoming&&languageInclude.includes("es")&&!languageExclude.includes("es");
+  const cursors=seed?.cursors || [
+    ...scanYears.map(year=>({
     country:"",year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
     // Year partitions provide a safe sort upper/lower bound before their first
     // TMDB page is scanned. This lets date sorts skip years that cannot beat
@@ -511,7 +538,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     boundary:year!==null&&initialSortField===dateSortField
       ?(initialSortDirection===-1?String(year)+"-12-31":String(year)+"-01-01")
       :null
-  }));
+    })),
+    ...(useSeriesYonkisSource?[{source:"seriesyonkis",country:"",year:null,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:null}]:[])
+  ];
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   let seriesYonkisChecks=Number(seed?.seriesYonkisChecks||0), seriesYonkisMatches=Number(seed?.seriesYonkisMatches||0);
@@ -595,8 +624,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
-      const data=await scanShard(env!,{media,country:job.cursor.country,year:job.cursor.year,params:p.toString(),
-        countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming},job.pages);
+      const payload={media,params:p.toString(),
+        countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming};
+      const data=job.cursor.source==="seriesyonkis"
+        ? await scanSeriesYonkisShard(env!,payload,job.pages[0])
+        : await scanShard(env!,{...payload,country:job.cursor.country,year:job.cursor.year},job.pages);
       return {cursor:job.cursor,pages:job.pages,data};
     }));
     for(const entry of wave) {
