@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Sync latest main before building mappings
+        run: git pull --rebase origin main
       - name: Build TV and movie sitemap snapshots
         run: node scripts/update-seriesyonkis-catalogue.mjs
       - name: Build incremental SeriesYonkis to TMDB ID mappings
