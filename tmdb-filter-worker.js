@@ -426,10 +426,9 @@ export default {
         const limit=Math.max(1,Math.min(20,Number(body.limit)||20));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
-        // Process this small batch sequentially. The outer scanner already runs
-        // only a bounded number of shard workers in parallel; per-invocation
-        // pacing avoids bursts without a cancellation-prone global semaphore.
-        const DETAIL_CONCURRENCY=1;
+        // Verify two titles at a time inside this single page-level service call.
+        // Request pacing remains local to each fetch; no shared global waiter queue.
+        const DETAIL_CONCURRENCY=2;
         for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
           const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
