@@ -71,6 +71,7 @@ for (const media of ["tv", "movie"]) {
   const mapPath = resolve(ROOT, "tmdb-map-" + media + ".json");
   let previous = { entries: [], unmatched: [] };
   try { previous = JSON.parse(await readFile(mapPath, "utf8")); } catch {}
+  if (Number(previous.mappingVersion || 0) !== 2) previous = { entries: [], unmatched: [] };
   const currentEntries = (snapshot.entries || []).map(entry => ({
     ...entry,
     key: String(entry.normalized) + ":" + String(entry.year || "")
@@ -116,6 +117,7 @@ for (const media of ["tv", "movie"]) {
   });
   const payload = {
     source: "SeriesYonkis sitemap mapped to TMDB",
+    mappingVersion: 2,
     generatedAt: new Date().toISOString(),
     media,
     snapshotCount: snapshot.entries.length,
