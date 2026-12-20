@@ -30,7 +30,7 @@ function similarity(a, b) {
 let nextRequestAt = 0;
 async function tmdbSearch(media, entry) {
   const wait = Math.max(0, nextRequestAt - Date.now());
-  nextRequestAt = Math.max(Date.now(), nextRequestAt) + 180;
+  nextRequestAt = Math.max(Date.now(), nextRequestAt) + 300;
   if (wait) await sleep(wait);
   const params = new URLSearchParams({ api_key: API_KEY, query: entry.normalized, include_adult: "false", page: "1" });
   if (entry.year) params.set(media === "movie" ? "year" : "first_air_date_year", String(entry.year));
