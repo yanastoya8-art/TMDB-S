@@ -52,40 +52,61 @@ function rememberScanSeed(key:string, seed:any) {
 }
 const edgeCache = (globalThis as any).caches?.default;
 
-// Service-binding shard requests can be queued behind Cloudflare's per-invocation
-// outgoing-connection limit. Retry transient upstream and service-binding failures.
+// Keep each filter invocation short: a 20-title verification batch can outlive
+// a service-binding request when TMDB is throttling. Process four small slices,
+// preserving the original TMDB page and merge their eligibility results.
 async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]):Promise<any> {
-  let lastError:Error|undefined;
-  for(let attempt=0;attempt<3;attempt++) {
-    try {
-      const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-pages",{
-        method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({...payload,pages}),signal:AbortSignal.timeout(45_000)
-      }));
-      if(response.ok) return await response.json();
-      const retryAfter=response.headers.get("Retry-After")||"";
-      const detail=(await response.text()).slice(0,240);
-      lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
-      if(response.status!==429 && response.status!==500 && response.status!==502 && response.status!==503 && response.status!==504) throw lastError;
-      const seconds=Number(retryAfter);
-      const retryDate=retryAfter?Date.parse(retryAfter):NaN;
-      const retryDelay=retryAfter&&Number.isFinite(seconds)&&seconds>0
-        ?Math.min(8000,Math.max(1000,seconds*1000))
-        :Number.isFinite(retryDate)&&retryDate>Date.now()
-          ?Math.min(8000,Math.max(1000,retryDate-Date.now()))
-          :Math.min(6000,1500*Math.pow(2,attempt));
-      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,retryDelay));
-      continue;
-    } catch(error) {
-      lastError=error instanceof Error?error:new Error(String(error));
-      if(/Too many subrequests|subrequest limit/i.test(lastError.message)) throw lastError;
-      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));
+  const merged=new Map<number,any>();
+  for(const page of pages) {
+    const pageResults:any[]=[];
+    for(let offset=0;offset<20;offset+=5) {
+      let lastError:Error|undefined;
+      let completed=false;
+      for(let attempt=0;attempt<3&&!completed;attempt++) {
+        try {
+          const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-pages",{
+            method:"POST",headers:{"content-type":"application/json"},
+            body:JSON.stringify({...payload,pages:[page],offset,limit:5}),signal:AbortSignal.timeout(20_000)
+          }));
+          if(!response.ok) {
+            const retryAfter=response.headers.get("Retry-After")||"";
+            const detail=(await response.text()).slice(0,240);
+            lastError=new Error("HTTP "+response.status+(detail?": "+detail:""));
+            if(response.status!==429&&response.status!==500&&response.status!==502&&response.status!==503&&response.status!==504) throw lastError;
+            const seconds=Number(retryAfter),retryDate=retryAfter?Date.parse(retryAfter):NaN;
+            const delay=retryAfter&&Number.isFinite(seconds)&&seconds>0
+              ?Math.min(8000,Math.max(1000,seconds*1000))
+              :Number.isFinite(retryDate)&&retryDate>Date.now()
+                ?Math.min(8000,Math.max(1000,retryDate-Date.now()))
+                :Math.min(6000,1500*Math.pow(2,attempt));
+            if(attempt<2) await new Promise(resolve=>setTimeout(resolve,delay));
+            continue;
+          }
+          const data=await response.json() as any;
+          const part=Array.isArray(data.pages)?data.pages[0]:undefined;
+          if(!part) throw new Error("Filter worker returned no page result for TMDB page "+page+" offset "+offset);
+          pageResults.push(part);
+          completed=true;
+        } catch(error) {
+          lastError=error instanceof Error?error:new Error(String(error));
+          if(/Too many subrequests|subrequest limit/i.test(lastError.message)) throw lastError;
+          if(attempt<2) await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));
+        }
+      }
+      if(!completed) throw new Error("TMDB scan shard page "+page+" offset "+offset+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
     }
+    const first=pageResults[0];
+    merged.set(page,{
+      ...first,
+      results:pageResults.flatMap(part=>Array.isArray(part.results)?part.results:[]),
+      seriesYonkisChecks:pageResults.reduce((sum,part)=>sum+Math.max(0,Number(part.seriesYonkisChecks||0)),0),
+      seriesYonkisMatches:pageResults.reduce((sum,part)=>sum+Math.max(0,Number(part.seriesYonkisMatches||0)),0)
+    });
   }
-  throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
+  return {pages:pages.map(page=>merged.get(page)).filter(Boolean)};
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v72-tmdb-throttled-retries";
+const CACHE_VERSION = "catalogue-v73-batched-filter-invocations";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
