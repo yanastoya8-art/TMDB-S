@@ -376,6 +376,8 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // Reject foreign-language / out-of-region candidates before fetching full
     // TMDB details when SpanishDB cannot verify the Spanish-dub exception.
     const needsSpanishAudio=spanishAllowed&&(!nativeAllowedFromItem||(media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry));
+    // SeriesYonkis-first: non-native and out-of-region candidates are verified only from the pre-mapped SeriesYonkis stream, not by probing each TMDB Discover result.
+    if(needsSpanishAudio&&item.seriesyonkisMapped!==true) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
     // Reject candidates using Discover's cheap fields before any detail
     // subrequest. This is the same metadata-first pattern used by MyDubList-S.
     if(!ignoreLanguage&&!nativeAllowedFromItem&&!spanishAllowed) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
