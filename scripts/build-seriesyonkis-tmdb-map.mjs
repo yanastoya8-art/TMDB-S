@@ -71,12 +71,14 @@ for (const media of ["tv", "movie"]) {
   const mapPath = resolve(ROOT, "tmdb-map-" + media + ".json");
   let previous = { entries: [], unmatched: [] };
   try { previous = JSON.parse(await readFile(mapPath, "utf8")); } catch {}
-  const mapped = new Map((previous.entries || []).map(item => [item.key, item]));
-  const unmatched = new Map((previous.unmatched || []).map(item => [item.key, item]));
-  const todo = (snapshot.entries || []).map(entry => ({
+  const currentEntries = (snapshot.entries || []).map(entry => ({
     ...entry,
     key: String(entry.normalized) + ":" + String(entry.year || "")
-  })).filter(entry => !mapped.has(entry.key) &&
+  }));
+  const currentKeys = new Set(currentEntries.map(entry => entry.key));
+  const mapped = new Map((previous.entries || []).filter(item => currentKeys.has(item.key)).map(item => [item.key, item]));
+  const unmatched = new Map((previous.unmatched || []).filter(item => currentKeys.has(item.key)).map(item => [item.key, item]));
+  const todo = currentEntries.filter(entry => !mapped.has(entry.key) &&
     (!unmatched.has(entry.key) || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
   console.log(media, "snapshot", snapshot.entries.length, "already mapped", mapped.size, "to map", todo.length);
   const failed = await mapLimit(todo, 6, async entry => {
@@ -124,5 +126,9 @@ for (const media of ["tv", "movie"]) {
   };
   await writeFile(mapPath, JSON.stringify(payload));
   console.log("Saved", media, "mapping:", payload.mappedCount, "mapped;", payload.unmatchedCount, "unmatched;", failed, "request failures");
+  if (failed > 0) throw new Error("TMDB mapping had " + failed + " request failures for " + media + "; rerun to retry them.");
+  if (payload.mappedCount + payload.unmatchedCount !== snapshot.entries.length) {
+    throw new Error("Mapping coverage is incomplete for " + media + ": " + payload.mappedCount + " mapped + " + payload.unmatchedCount + " unmatched != " + snapshot.entries.length);
+  }
   if (payload.mappedCount < (media === "tv" ? 300 : 1000)) throw new Error("Mapped " + media + " catalogue is unexpectedly small.");
 }
