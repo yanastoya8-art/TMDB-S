@@ -97,7 +97,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   return {pages:pages.map(page=>merged.get(page)).filter(Boolean)};
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v75-single-filter-call-per-page";
+const CACHE_VERSION = "catalogue-v76-international-certification-fallbacks";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
