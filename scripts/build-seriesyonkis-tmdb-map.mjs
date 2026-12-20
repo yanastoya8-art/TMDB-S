@@ -52,6 +52,30 @@ async function tmdbSearch(media, entry) {
   }
   throw lastError || new Error("TMDB search failed");
 }
+async function tmdbAlternativeTitles(media, id) {
+  const wait = Math.max(0, nextRequestAt - Date.now());
+  nextRequestAt = Math.max(Date.now(), nextRequestAt) + 300;
+  if (wait) await sleep(wait);
+  const params = new URLSearchParams({ api_key: API_KEY });
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const response = await fetch("https://api.themoviedb.org/3/" + media + "/" + id + "/alternative_titles?" + params, { signal: AbortSignal.timeout(20000) });
+      if (response.status === 429 || response.status >= 500) {
+        const retry = Number(response.headers.get("Retry-After") || 0);
+        await sleep(retry > 0 ? Math.min(30000, retry * 1000) : 1000 * (attempt + 1));
+        continue;
+      }
+      if (!response.ok) throw new Error("TMDB alternative titles HTTP " + response.status + " for " + media + " " + id);
+      const data = await response.json();
+      return (media === "movie" ? data.titles : data.results || data.titles) || [];
+    } catch (error) {
+      lastError = error;
+      if (attempt < 4) await sleep(500 * (attempt + 1));
+    }
+  }
+  throw lastError || new Error("TMDB alternative titles lookup failed");
+}
 async function mapLimit(items, limit, callback) {
   let cursor = 0, failed = 0;
   await Promise.all(Array.from({ length: limit }, async () => {
@@ -71,7 +95,7 @@ for (const media of ["tv", "movie"]) {
   const mapPath = resolve(ROOT, "tmdb-map-" + media + ".json");
   let previous = { entries: [], unmatched: [] };
   try { previous = JSON.parse(await readFile(mapPath, "utf8")); } catch {}
-  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 3;
+  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 4;
   // Preserve already-resolved IDs across mapper revisions, but discard any
   // prior match that lacks the required release-year evidence.
   previous.entries = (previous.entries || []).filter(item =>
@@ -91,14 +115,39 @@ for (const media of ["tv", "movie"]) {
     const data = await tmdbSearch(media, entry);
     const dateField = media === "movie" ? "release_date" : "first_air_date";
     const titleFields = media === "movie" ? ["title", "original_title"] : ["name", "original_name"];
-    const candidates = (data.results || []).map(item => {
+    const yearCandidates = (data.results || []).map(item => {
       const titleScore = Math.max(...titleFields.map(field => similarity(entry.normalized, normalize(item[field]))));
       const date = String(item[dateField] || "");
       const year = Number(date.slice(0, 4)) || null;
       const yearDelta = entry.year ? (year ? Math.abs(entry.year - year) : 999) : 0;
       return { item, titleScore, year, yearDelta };
-    }).filter(candidate => candidate.titleScore >= 0.9 && candidate.yearDelta <= 1)
+    }).filter(candidate => candidate.yearDelta <= 1)
       .sort((a, b) => b.titleScore - a.titleScore || a.yearDelta - b.yearDelta || Number(b.item.popularity || 0) - Number(a.item.popularity || 0));
+    // A localized SeriesYonkis title can differ completely from TMDB's
+    // display/original title (e.g. Gladiador -> Gladiator). Verify it against
+    // TMDB's official alternative-title records, never by year alone.
+    const direct = yearCandidates.filter(candidate => candidate.titleScore >= 0.9);
+    const aliasMatches = [];
+    const altTitleFailures = [];
+    for (const candidate of yearCandidates.slice(0, 8)) {
+      try {
+        const alternatives = await tmdbAlternativeTitles(media, candidate.item.id);
+        const aliasScore = Math.max(0, ...alternatives.map(value =>
+          similarity(entry.normalized, normalize(value.title || value.name || ""))));
+        if (aliasScore >= 0.95) aliasMatches.push({ ...candidate, titleScore: Math.max(candidate.titleScore, aliasScore), matchedAlternativeTitle: true });
+      } catch (error) {
+        altTitleFailures.push(error);
+      }
+    }
+    const candidateById = new Map();
+    for (const candidate of [...direct, ...aliasMatches]) {
+      const id = String(candidate.item.id);
+      const previousCandidate = candidateById.get(id);
+      if (!previousCandidate || candidate.titleScore > previousCandidate.titleScore) candidateById.set(id, candidate);
+    }
+    const candidates = [...candidateById.values()].sort((a, b) =>
+      b.titleScore - a.titleScore || a.yearDelta - b.yearDelta || Number(b.item.popularity || 0) - Number(a.item.popularity || 0));
+    if (!candidates.length && altTitleFailures.length) throw altTitleFailures[0];
     const best = candidates[0];
     const ambiguous = candidates[1] && Math.abs(candidates[1].titleScore - best?.titleScore) < 0.015 &&
       candidates[1].yearDelta === best?.yearDelta && String(candidates[1].item.id) !== String(best?.item.id);
@@ -123,7 +172,7 @@ for (const media of ["tv", "movie"]) {
   });
   const payload = {
     source: "SeriesYonkis sitemap mapped to TMDB",
-    mappingVersion: 3,
+    mappingVersion: 4,
     generatedAt: new Date().toISOString(),
     media,
     snapshotCount: snapshot.entries.length,
