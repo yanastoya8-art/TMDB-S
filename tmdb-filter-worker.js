@@ -463,6 +463,10 @@ export default {
         return Response.json({ok:true,mappings:{
           tv:{mapped:tv.entries.length,unmatched:Number(tv.unmatchedCount||0),snapshot:Number(tv.snapshotCount||0)},
           movie:{mapped:movie.entries.length,unmatched:Number(movie.unmatchedCount||0),snapshot:Number(movie.snapshotCount||0)}
+        },knownMapped:{
+          darkTv:tv.entries.some(item=>String(item.id)==="70523"),
+          gladiatorMovie:movie.entries.some(item=>String(item.id)==="98"),
+          foreignLanguageHeroMovie:movie.entries.some(item=>String(item.id)==="79")
         },samples:{tv:tv.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language})),
           movie:movie.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language}))}});
       }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Mapping health failed"},{status:503});}
