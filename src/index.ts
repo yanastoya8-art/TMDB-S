@@ -66,7 +66,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
         try {
           const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-pages",{
             method:"POST",headers:{"content-type":"application/json"},
-            body:JSON.stringify({...payload,pages:[page],offset,limit:5}),signal:AbortSignal.timeout(20_000)
+            body:JSON.stringify({...payload,pages:[page],offset,limit:5}),signal:AbortSignal.timeout(60_000)
           }));
           if(!response.ok) {
             const retryAfter=response.headers.get("Retry-After")||"";
@@ -106,7 +106,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   return {pages:pages.map(page=>merged.get(page)).filter(Boolean)};
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v73-batched-filter-invocations";
+const CACHE_VERSION = "catalogue-v74-filter-batch-timeout";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
