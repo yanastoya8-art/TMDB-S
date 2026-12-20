@@ -201,21 +201,22 @@ function isAnime(item,details,media){
 export function certificationAge(value){
   const normalized=String(value??"").normalize("NFKC").trim().toUpperCase();
   if(!normalized) return null;
-  const key=normalized.replace(/[\\s._-]+/g,"");
+  const key=normalized.replace(/\s+/g,"").replace(/[._-]+/g,"");
   const ages={
     "0":0,"0+":0,"G":0,"U":0,"TP":0,"ATP":0,"APTA":0,"L":0,"LIVRE":0,
     "ALL":0,"ALLAGES":0,"EVERYONE":0,"TOUTPUBLIC":0,"TOUSPUBLICS":0,
-    "TVY":0,"TVG":0,
+    "TVY":0,"TVG":0,"普遍级":0,"适合所有年龄":0,"전체관람가":0,"전체이용가":0,
     "6":6,"6+":6,"7":7,"7+":7,"TVY7":7,"TVY7FV":7,"UA7+":7,"U/A7+":7,"C8":8,"C8+":8,
-    "PG":8,
+    "PG":8,"IIA":8,
     "10":10,"10+":10,"TVPG":10,
-    "12":12,"12+":12,"12A":12,"B":12,
+    "12":12,"12+":12,"12A":12,"B":12,"PG12":12,"12세":12,"12세이상":12,"12세이상관람가":12,
+    "IIB":15,"儿童不宜":12,
     "13":13,"13+":13,"+13":13,"PG13":13,"UA13+":13,"U/A13+":13,
     "TV14":14,"14":14,"14+":14,"14A":14,
-    "M":15,"15":15,"15+":15,"MA15+":15,"B15":15,
-    "16":16,"16+":16,"UA16+":16,"U/A16+":16,
+    "M":15,"15":15,"15+":15,"MA15+":15,"B15":15,"R15+":15,"R15":15,"15세":15,"15세이상":15,"15세이상관람가":15,
+    "16":16,"16+":16,"UA16+":16,"U/A16+":16,"16+":16,"16세":16,"16세이상":16,"16세이상관람가":16,
     "TVMA":17,"R":17,"17":17,"17+":17,
-    "18":18,"18+":18,"18A":18,"R18+":18,"NC17":18,"A":18,"D":18,"C":0
+    "18":18,"18+":18,"18A":18,"R18+":18,"R18":18,"NC17":18,"A":18,"D":18,"C":0,"III":18,"18세":18,"19세":19,"청소년관람불가":19
   };
   return Object.prototype.hasOwnProperty.call(ages,key)?ages[key]:null;
 }
@@ -229,11 +230,11 @@ export function passesCertificationFloor(entries,minAgeRating=13,maxAgeRating=99
   const maximum=Number.isFinite(maxRaw)?maxRaw:99;
   return ages.every(age=>age>=minimum&&age<=maximum&&!(hideAllAges&&age===0));
 }
-// Canadian TMDB certifications are authoritative. Use Spain only when TMDB
-// has no usable Canadian certification for this title. Never combine countries:
-// ratings are jurisdiction-specific and must not override the selected region.
+// Prefer Canada, then Spain, South Korea, Japan and China. Each country's
+// ratings are kept separate; fall back only when the earlier country has no
+// recognized certification, and never infer an age from an unknown label.
 export function preferredCertificationEntries(media,details){
-  const primary="CA",fallback="ES";
+  const countries=["CA","ES","KR","JP","CN"];
   const entriesFor=(country)=>{
     if(media==="tv"){
       return (details?.content_ratings?.results||[])
@@ -244,8 +245,11 @@ export function preferredCertificationEntries(media,details){
       .filter(entry=>String(entry?.iso_3166_1||"").toUpperCase()===country)
       .flatMap(entry=>(entry?.release_dates||[]).map(release=>String(release?.certification??"").trim()).filter(Boolean));
   };
-  const canadian=entriesFor(primary);
-  return canadian.length?canadian:entriesFor(fallback);
+  for(const country of countries){
+    const entries=entriesFor(country);
+    if(entries.some(entry=>certificationAge(entry)!==null)) return entries;
+  }
+  return [];
 }
 async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating,hideAllAges,minRuntime,ignoreLanguage){
   try{
@@ -270,10 +274,16 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // checking them first could cache a false negative and hide a valid Spanish
     // title alias on this page or any later resumed page.
     const details=await tmdbDetails(media,item.id,env);
-    let spanishAudio=false;
-    if(needsSpanishAudio) {
-      spanishAudio=await hasSpanishDub(media,{...item,translations:details.translations,alternative_titles:details.alternative_titles},env);
-    }
+    const tmdbOfficial=official(details);
+    // A SeriesYonkis catalogue match is also an accepted proof that the title
+    // has an official production, even when TMDB omits production companies.
+    // Check it for non-native titles (Spanish-audio qualification) and as a
+    // fallback when TMDB has no verified production company.
+    const seriesYonkisChecked=needsSpanishAudio||!tmdbOfficial;
+    const seriesYonkisMatched=seriesYonkisChecked
+      ? await hasSpanishDub(media,{...item,translations:details.translations,alternative_titles:details.alternative_titles},env)
+      : false;
+    const spanishAudio=needsSpanishAudio&&seriesYonkisMatched;
     const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
     const editorialKeywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
       .map(keyword=>String(keyword.name||"").toLowerCase());
@@ -282,7 +292,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
       return {id:String(item.id),eligible:false};
     }
     if(!nativeAllowedFromItem&&!spanishAudio) return {id:String(item.id),eligible:false};
-    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
+    if(!ignoreLanguage&&media==="tv"&&preferredCountries.length>0&&!itemInPreferredCountry&&!spanishAudio) return {id:String(item.id),eligible:false,seriesYonkisChecked,seriesYonkisMatched};
     const origin=normalizeLanguage(details.original_language||item.original_language);
     const countries=[...itemCountries,...(details.production_countries||[]).map(c=>String(c.iso_3166_1||"").toUpperCase())];
     const countryBlocked=countries.some(c=>(countryExclude||[]).map(x=>String(x).toUpperCase()).includes(c));
@@ -291,14 +301,14 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const countryAllowed=media!=="tv"||!!ignoreLanguage||!preferredCountries.length||originInPreferredCountry||spanishAudio;
     const ratingEntries=preferredCertificationEntries(media,details);
     const ageAllowed=passesCertificationFloor(ratingEntries,minAgeRating,maxAgeRating,hideAllAges);
-    const isOfficial=official(details), anime=isAnime(item,details,media);
+    const isOfficial=tmdbOfficial||seriesYonkisMatched, anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
     if(!otherwiseEligible) return {id:String(item.id),eligible:false,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
     // Runtime fallback is the most expensive metadata check. Fetch a main-season
     // episode only after every other eligibility rule has passed.
     const runtimeValues=media==="tv"?await tvEpisodeRuntimeValues(item.id,details,env):[details.runtime];
     const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime??20));
-    return {id:String(item.id),eligible:runtimeAllowed,seriesYonkisChecked:needsSpanishAudio,seriesYonkisMatched:spanishAudio};
+    return {id:String(item.id),eligible:runtimeAllowed,seriesYonkisChecked,seriesYonkisMatched};
   }catch(error){
     // Do not turn transient TMDB/detail/season failures into permanent
     // ineligible decisions. The scan endpoint recognizes this marker and
