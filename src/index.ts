@@ -75,7 +75,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   throw new Error("TMDB scan shard failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v69-connection-safe-shard-waves";
+const CACHE_VERSION = "catalogue-v70-bounded-detail-retries";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
