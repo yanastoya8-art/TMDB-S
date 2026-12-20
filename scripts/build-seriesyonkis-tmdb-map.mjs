@@ -7,7 +7,7 @@ const ROOT = resolve(process.cwd(), "public/seriesyonkis");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function normalize(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 function similarity(a, b) {
   if (a === b) return 1;
