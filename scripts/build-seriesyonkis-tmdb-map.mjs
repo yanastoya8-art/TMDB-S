@@ -111,6 +111,7 @@ for (const media of ["tv", "movie"]) {
       origin_country: item.origin_country || [],
       genre_ids: item.genre_ids || [],
       vote_average: Number(item.vote_average || 0),
+      vote_count: Number(item.vote_count || 0),
       popularity: Number(item.popularity || 0)
     });
     unmatched.delete(entry.key);
