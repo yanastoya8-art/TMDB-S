@@ -225,15 +225,15 @@ export function certificationAge(value){
     "0":0,"0+":0,"G":0,"U":0,"TP":0,"ATP":0,"APTA":0,"L":0,"LIVRE":0,
     "ALL":0,"ALLAGES":0,"EVERYONE":0,"TOUTPUBLIC":0,"TOUSPUBLICS":0,
     "TVY":0,"TVG":0,"普遍级":0,"适合所有年龄":0,"전체관람가":0,"전체이용가":0,
-    "6":6,"6+":6,"7":7,"7+":7,"TVY7":7,"TVY7FV":7,"UA7+":7,"U/A7+":7,"C8":8,"C8+":8,
+    "6":6,"6+":6,"6A":6,"7":7,"7+":7,"7A":7,"TVY7":7,"TVY7FV":7,"UA7+":7,"U/A7+":7,"C8":8,"C8+":8,
     "PG":8,"IIA":8,
-    "10":10,"10+":10,"TVPG":10,
-    "12":12,"12+":12,"12A":12,"B":12,"PG12":12,"12세":12,"12세이상":12,"12세이상관람가":12,
+    "8":8,"8+":8,"10":10,"10+":10,"10A":10,"TVPG":10,
+    "12":12,"12+":12,"12A":12,"12A+":12,"B":12,"PG12":12,"12세":12,"12세이상":12,"12세이상관람가":12,
     "IIB":15,"儿童不宜":12,
     "13":13,"13+":13,"+13":13,"PG13":13,"UA13+":13,"U/A13+":13,
-    "TV14":14,"14":14,"14+":14,"14A":14,
+    "TV14":14,"14":14,"14+":14,"14A":14,"14+":14,
     "M":15,"15":15,"15+":15,"MA15+":15,"B15":15,"R15+":15,"R15":15,"15세":15,"15세이상":15,"15세이상관람가":15,
-    "16":16,"16+":16,"UA16+":16,"U/A16+":16,"16세":16,"16세이상":16,"16세이상관람가":16,
+    "16":16,"16+":16,"16A":16,"UA16+":16,"U/A16+":16,"16세":16,"16세이상":16,"16세이상관람가":16,
     "TVMA":17,"R":17,"17":17,"17+":17,
     "18":18,"18+":18,"18A":18,"R18+":18,"R18":18,"NC17":18,"A":18,"D":18,"C":0,"III":18,"18세":18,"19세":19,"청소년관람불가":19
   };
@@ -271,7 +271,10 @@ export function preferredCertificationEntries(media,details){
   const availableCountries=media==="tv"
     ?(details?.content_ratings?.results||[]).map(entry=>entry?.iso_3166_1)
     :(details?.release_dates?.results||[]).map(entry=>entry?.iso_3166_1);
-  const countries=[...new Set(["CA","ES",...originCountries,...availableCountries]
+  // Certification priority: Canada, Spain, then the requested Asian/Turkish
+  // fallback markets. Only use a later market when earlier markets have no
+  // recognized rating; an unknown label never silently passes the age floor.
+  const countries=[...new Set(["CA","ES","KR","TR","JP","CN",...originCountries,...availableCountries]
     .map(country=>String(country||"").toUpperCase()).filter(Boolean))];
   for(const country of countries){
     const entries=entriesFor(country);
