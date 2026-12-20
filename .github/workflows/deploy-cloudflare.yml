@@ -205,7 +205,11 @@ jobs:
               certification.precedence?.koreaAfterSpain?.[0] !== "15세이상관람가" ||
               certification.precedence?.turkeyFallback?.[0] !== "18+" ||
               certification.precedence?.japanBeforeChina?.[0] !== "R15+" ||
-              certification.precedence?.chinaFallback?.[0] !== "儿童不宜") {
+              certification.precedence?.chinaFallback?.[0] !== "儿童不宜" ||
+              certification.floorChecks?.allAgesRejected !== true ||
+              certification.floorChecks?.unknownRejected !== true ||
+              certification.floorChecks?.minimumAccepted !== true ||
+              certification.floorChecks?.belowMinimumRejected !== true) {
             throw new Error("International certification mapping or precedence failed: " + JSON.stringify(certification));
           }
           console.log("PASS Canada/Spain/Korea/Turkey/Japan/China certification fallbacks:", JSON.stringify(certification.precedence));
