@@ -80,35 +80,13 @@ async function hasSpanishDub(media,item,env){
   }
 }
 const detailsCache=new Map();
-// Share a small request queue across overlapping Worker requests. A per-scan
-// batch limit alone is insufficient because several scans can hit TMDB at once.
-let activeTmdbRequests=0;
-let lastTmdbRequestAt=0;
+// Pace requests within each filter invocation. Avoid a process-global
+// promise semaphore: Cloudflare can cancel a queued invocation, leaving a
+// waiter that will never resume and can permanently consume a shared slot.
 const TMDB_REQUEST_INTERVAL_MS=350;
-const MAX_ACTIVE_TMDB_REQUESTS=2;
-let nextTmdbRequestAt=0;
-const tmdbRequestWaiters=[];
-async function acquireTmdbRequestSlot(){
-  if(activeTmdbRequests<MAX_ACTIVE_TMDB_REQUESTS) activeTmdbRequests++;
-  else await new Promise(resolve=>tmdbRequestWaiters.push(resolve));
-  // Reserve a staggered start slot while allowing two slow TMDB responses
-  // to overlap. This avoids serial multi-title batches exceeding the Worker
-  // wall-clock budget without creating a burst of simultaneous requests.
-  const scheduledAt=Math.max(Date.now(),nextTmdbRequestAt);
-  nextTmdbRequestAt=scheduledAt+TMDB_REQUEST_INTERVAL_MS;
-  const wait=Math.max(0,scheduledAt-Date.now());
-  if(wait) await new Promise(resolve=>setTimeout(resolve,wait));
-  lastTmdbRequestAt=Date.now();
-}
-function releaseTmdbRequestSlot(){
-  const next=tmdbRequestWaiters.shift();
-  if(next) next();
-  else activeTmdbRequests=Math.max(0,activeTmdbRequests-1);
-}
 async function fetchTmdbWithLimit(url,options){
-  await acquireTmdbRequestSlot();
-  try{return await fetch(url,options);}
-  finally{releaseTmdbRequestSlot();}
+  await new Promise(resolve=>setTimeout(resolve,TMDB_REQUEST_INTERVAL_MS));
+  return fetch(url,options);
 }
 function tmdbRetryDelay(response,attempt){
   const header=String(response?.headers?.get("Retry-After")||"").trim();
@@ -448,11 +426,10 @@ export default {
         const limit=Math.max(1,Math.min(20,Number(body.limit)||20));
         const batchItems=items.slice(offset,offset+limit);
         const results=[];
-        // Four concurrent detail lookups reduce per-page wall time while
-        // keeping TMDB bursts bounded (and the same total subrequest count).
-        // Detail responses are edge-cached, so subsequent pages/retries are
-        // substantially cheaper without relaxing any eligibility checks.
-        const DETAIL_CONCURRENCY=2;
+        // Process this small batch sequentially. The outer scanner already runs
+        // only a bounded number of shard workers in parallel; per-invocation
+        // pacing avoids bursts without a cancellation-prone global semaphore.
+        const DETAIL_CONCURRENCY=1;
         for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
           const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
