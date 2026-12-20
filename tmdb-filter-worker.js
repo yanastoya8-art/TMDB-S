@@ -451,6 +451,29 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type"}});
+    if(request.method==="GET"&&url.pathname==="/seriesyonkis-map-health"){
+      try{
+        const [tv,movie]=await Promise.all([loadSeriesYonkisTmdbMap("tv",env),loadSeriesYonkisTmdbMap("movie",env)]);
+        return Response.json({ok:true,mappings:{
+          tv:{mapped:tv.entries.length,unmatched:Number(tv.unmatchedCount||0),snapshot:Number(tv.snapshotCount||0)},
+          movie:{mapped:movie.entries.length,unmatched:Number(movie.unmatchedCount||0),snapshot:Number(movie.snapshotCount||0)}
+        },samples:{tv:tv.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language})),
+          movie:movie.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language}))}});
+      }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Mapping health failed"},{status:503});}
+    }
+    if(request.method==="GET"&&url.pathname==="/certification-health"){
+      const labels=["전체관람가","12세이상관람가","15세이상관람가","PG12","R15+","13+","18+","普遍级","适合所有年龄","儿童不宜"];
+      const recognized=Object.fromEntries(labels.map(label=>[label,certificationAge(label)]));
+      const make=(country,rating)=>({iso_3166_1:country,rating});
+      const precedence={
+        canadaFirst:preferredCertificationEntries("tv",{content_ratings:{results:[make("CA","12"),make("ES","18"),make("KR","19")]}}),
+        koreaAfterSpain:preferredCertificationEntries("tv",{content_ratings:{results:[make("CA","unknown"),make("ES","unknown"),make("KR","15세이상관람가"),make("TR","18+")]}}),
+        turkeyFallback:preferredCertificationEntries("tv",{content_ratings:{results:[make("CA","unknown"),make("ES","unknown"),make("KR","unknown"),make("TR","18+")]}}),
+        japanBeforeChina:preferredCertificationEntries("tv",{content_ratings:{results:[make("JP","R15+"),make("CN","18+")]}}),
+        chinaFallback:preferredCertificationEntries("tv",{content_ratings:{results:[make("CN","儿童不宜")]}})
+      };
+      return Response.json({ok:true,recognized,precedence});
+    }
     if(request.method==="GET"&&url.pathname==="/seriesyonkis-health"){
       try{
         const [tv,movie]=await Promise.all([
