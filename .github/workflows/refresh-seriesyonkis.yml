@@ -36,7 +36,21 @@ jobs:
       - name: Build incremental SeriesYonkis to TMDB ID mappings
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-        run: node scripts/build-seriesyonkis-tmdb-map.mjs
+        run: |
+          # A transient TMDB 429/5xx/network failure must not discard the
+          # successful mappings from the same pass. The mapper checkpoints
+          # failed keys as request-failed; subsequent passes retry only those.
+          for attempt in 1 2 3; do
+            if node scripts/build-seriesyonkis-tmdb-map.mjs; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Mapping pass $attempt had transient failures; retrying only failed keys."
+              sleep 3
+            fi
+          done
+          echo "SeriesYonkis mapping still has request failures after 3 passes."
+          exit 1
       - name: Commit refreshed static assets and mappings
         run: |
           git config user.name "github-actions[bot]"
