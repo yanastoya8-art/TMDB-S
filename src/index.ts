@@ -653,9 +653,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const totalKnown=publishedIds.size+unservedEligible.length;
   const eligibleTotalPages=Math.max(1,Math.ceil(totalKnown/30));
   const results=unservedEligible.slice(0,30);
-  const nextPublishedIds=!pageScanComplete&&hasMore
-    ?[...publishedIds]
-    :[...publishedIds,...results.map(item=>String(item.id))];
+  // Every item returned to the client is published, even when the scan is
+  // partial. Persist those exact IDs for the next logical page; otherwise a
+  // partial page can be repeated when page N+1 resumes from the same cursor.
+  const nextPublishedIds=[...new Set([...publishedIds,...results.map(item=>String(item.id))])];
   const result={...firstPage,results,
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
