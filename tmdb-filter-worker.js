@@ -80,6 +80,32 @@ async function hasSpanishDub(media,item,env){
   }
 }
 const detailsCache=new Map();
+// Share a small request queue across overlapping Worker requests. A per-scan
+// batch limit alone is insufficient because several scans can hit TMDB at once.
+let activeTmdbRequests=0;
+const tmdbRequestWaiters=[];
+async function acquireTmdbRequestSlot(){
+  if(activeTmdbRequests<2){activeTmdbRequests++;return;}
+  await new Promise(resolve=>tmdbRequestWaiters.push(resolve));
+}
+function releaseTmdbRequestSlot(){
+  const next=tmdbRequestWaiters.shift();
+  if(next) next();
+  else activeTmdbRequests=Math.max(0,activeTmdbRequests-1);
+}
+async function fetchTmdbWithLimit(url,options){
+  await acquireTmdbRequestSlot();
+  try{return await fetch(url,options);}
+  finally{releaseTmdbRequestSlot();}
+}
+function tmdbRetryDelay(response,attempt){
+  const header=String(response?.headers?.get("Retry-After")||"").trim();
+  const seconds=Number(header);
+  if(header&&Number.isFinite(seconds)&&seconds>0) return Math.min(30000,seconds*1000);
+  const date=header?Date.parse(header):NaN;
+  if(Number.isFinite(date)&&date>Date.now()) return Math.min(30000,date-Date.now());
+  return Math.min(15000,2000*Math.pow(2,attempt));
+}
 async function tmdbDetails(media,id,env){
   const cacheKey=media+":"+String(id);
   const cached=detailsCache.get(cacheKey);
@@ -91,7 +117,7 @@ async function tmdbDetails(media,id,env){
   let lastError;
   for(let attempt=0;attempt<4;attempt++){
     try{
-      const response=await fetch(url,{
+      const response=await fetchTmdbWithLimit(url,{
         headers:{accept:"application/json"},
         signal:AbortSignal.timeout(12000),
         // TMDB detail payloads are shared across users and filter profiles.
@@ -103,8 +129,7 @@ async function tmdbDetails(media,id,env){
       if(!response.ok){
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
         if(response.status!==429&&response.status<500) throw lastError;
-        const retryAfter=Number(response.headers.get("Retry-After")||0);
-        const delay=retryAfter>0?Math.min(8000,retryAfter*1000):Math.min(6000,750*Math.pow(2,attempt));
+        const delay=tmdbRetryDelay(response,attempt);
         if(attempt<3) await new Promise(resolve=>setTimeout(resolve,delay));
         continue;
       }
@@ -114,7 +139,7 @@ async function tmdbDetails(media,id,env){
     }catch(error){
       lastError=error instanceof Error?error:new Error(String(error));
       if(lastError.message.startsWith("TMDB details HTTP ")&&!/HTTP (429|5\\d\\d):/.test(lastError.message)) throw lastError;
-      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,750*Math.pow(2,attempt)));
+      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,Math.min(15000,2000*Math.pow(2,attempt))));
     }
   }
   throw lastError||new Error("TMDB details request failed");
@@ -140,7 +165,7 @@ async function tvEpisodeRuntimeValues(id,details,env){
   let lastError;
   for(let attempt=0;attempt<3;attempt++){
     try{
-      const response=await fetch(url,{
+      const response=await fetchTmdbWithLimit(url,{
         headers:{accept:"application/json"},
         signal:AbortSignal.timeout(12000),
         cf:{cacheEverything:true,cacheTtl:86400}
@@ -148,7 +173,7 @@ async function tvEpisodeRuntimeValues(id,details,env){
       if(!response.ok){
         lastError=new Error("TMDB season runtime HTTP "+response.status);
         if(response.status!==429&&response.status<500) break;
-        if(attempt<2) await new Promise(resolve=>setTimeout(resolve,750*Math.pow(2,attempt)));
+        if(attempt<2) await new Promise(resolve=>setTimeout(resolve,Math.min(12000,2000*Math.pow(2,attempt))));
         continue;
       }
       const data=await response.json();
@@ -214,7 +239,7 @@ export function certificationAge(value){
     "13":13,"13+":13,"+13":13,"PG13":13,"UA13+":13,"U/A13+":13,
     "TV14":14,"14":14,"14+":14,"14A":14,
     "M":15,"15":15,"15+":15,"MA15+":15,"B15":15,"R15+":15,"R15":15,"15세":15,"15세이상":15,"15세이상관람가":15,
-    "16":16,"16+":16,"UA16+":16,"U/A16+":16,"16+":16,"16세":16,"16세이상":16,"16세이상관람가":16,
+    "16":16,"16+":16,"UA16+":16,"U/A16+":16,"16세":16,"16세이상":16,"16세이상관람가":16,
     "TVMA":17,"R":17,"17":17,"17+":17,
     "18":18,"18+":18,"18A":18,"R18+":18,"R18":18,"NC17":18,"A":18,"D":18,"C":0,"III":18,"18세":18,"19세":19,"청소년관람불가":19
   };
@@ -399,7 +424,7 @@ export default {
         // keeping TMDB bursts bounded (and the same total subrequest count).
         // Detail responses are edge-cached, so subsequent pages/retries are
         // substantially cheaper without relaxing any eligibility checks.
-        const DETAIL_CONCURRENCY=8;
+        const DETAIL_CONCURRENCY=4;
         for(let batchOffset=0;batchOffset<batchItems.length;batchOffset+=DETAIL_CONCURRENCY){
           const batch=await Promise.all(batchItems.slice(batchOffset,batchOffset+DETAIL_CONCURRENCY).map(item=>
             obviouslyAnime(item,media)?{id:String(item.id),eligible:false}:
