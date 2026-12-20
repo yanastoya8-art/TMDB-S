@@ -104,13 +104,15 @@ async function scanSeriesYonkis(body,media,env){
   const results=[];
   let checks=0,matches=0;
   for(let offset=0;offset<batch.length;offset+=2){
-    const checked=await Promise.all(batch.slice(offset,offset+2).map(item=>evaluate({
-      ...item,
-      title:media==="movie"?item.title:undefined,
-      name:media==="tv"?item.title:undefined,
-      original_title:media==="movie"?item.original_title:undefined,
-      original_name:media==="tv"?item.original_title:undefined,
-      first_air_date:media==="tv"?item.release_date:undefined,
+    const batchItems=batch.slice(offset,offset+2);
+    const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env)));
+    const checked=await Promise.all(batchItems.map((item,index)=>evaluate({
+      ...(detailRows[index]||{}),...item,
+      title:media==="movie"?(detailRows[index]?.title||item.title):undefined,
+      name:media==="tv"?(detailRows[index]?.name||item.title):undefined,
+      original_title:media==="movie"?(detailRows[index]?.original_title||item.original_title):undefined,
+      original_name:media==="tv"?(detailRows[index]?.original_name||item.original_title):undefined,
+      first_air_date:media==="tv"?(detailRows[index]?.first_air_date||item.release_date):undefined,
       seriesyonkisMapped:true
     },media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)));
     checks+=checked.filter(item=>item.seriesYonkisChecked).length;
@@ -118,12 +120,18 @@ async function scanSeriesYonkis(body,media,env){
     const failed=checked.filter(item=>item.verificationError);
     if(failed.length) return {error:"SeriesYonkis mapped-title verification failed.",retryable:true,failedIds:failed.map(item=>item.id)};
     const eligibleIds=new Set(checked.filter(item=>item.eligible).map(item=>String(item.id)));
-    results.push(...batch.slice(offset,offset+2).filter(item=>eligibleIds.has(String(item.id))).map(item=>({
-      ...item,
-      name:media==="tv"?(item.title||item.name):item.name,
-      original_name:media==="tv"?(item.original_title||item.original_name):item.original_name,
-      first_air_date:media==="tv"?(item.release_date||item.first_air_date):item.first_air_date
-    })));
+    results.push(...batchItems.filter(item=>eligibleIds.has(String(item.id))).map((item,index)=>{
+      const details=detailRows[index]||{};
+      return {...details,...item,
+        title:media==="movie"?(details.title||item.title):undefined,
+        name:media==="tv"?(details.name||item.title):undefined,
+        original_title:media==="movie"?(details.original_title||item.original_title):undefined,
+        original_name:media==="tv"?(details.original_name||item.original_title):undefined,
+        release_date:media==="movie"?(details.release_date||item.release_date):undefined,
+        first_air_date:media==="tv"?(details.first_air_date||item.release_date):undefined,
+        genre_ids:Array.isArray(item.genre_ids)&&item.genre_ids.length?item.genre_ids:(details.genres||[]).map(genre=>genre.id)
+      };
+    }));
   }
   const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
   const sortBoundary=boundaryValues.length?boundaryValues.reduce((best,value)=>{
