@@ -122,7 +122,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v77-seriesyonkis-first-mapped-discovery";
+const CACHE_VERSION = "catalogue-v78-equal-sort-boundary-completion";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -591,7 +591,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(cursor.page>Math.min(cursor.totalPages,MAX_TMDB_PAGES_PER_YEAR)) return false;
     if(cutoff===undefined||cursor.boundary===null||cursor.boundary===undefined) return true;
     const comparison=compareSortValues(normalizeSortValue(cursor.boundary),cutoff);
-    return sortDirection===-1?comparison>=0:comparison<=0;
+    // The boundary is the least-favourable value on the last scanned page.
+    // A later page may contain an equal value, but equal values cannot violate
+    // the requested primary sort order. Requiring strict improvement here made
+    // rating sorts scan hundreds of pages when TMDB has long runs of 10.0 scores.
+    return sortDirection===-1?comparison>0:comparison<0;
   };
   const hasCompleteSortedPrefix=()=>{
     const sorted=uniqueSortedEligible();
