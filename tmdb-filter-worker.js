@@ -165,7 +165,7 @@ async function tvEpisodeRuntimeValues(id,details,env){
   let lastError;
   for(let attempt=0;attempt<3;attempt++){
     try{
-      const response=await fetch(url,{
+      const response=await fetchTmdbWithLimit(url,{
         headers:{accept:"application/json"},
         signal:AbortSignal.timeout(12000),
         cf:{cacheEverything:true,cacheTtl:86400}
