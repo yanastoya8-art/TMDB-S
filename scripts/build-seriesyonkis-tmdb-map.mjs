@@ -89,7 +89,7 @@ for (const media of ["tv", "movie"]) {
       const titleScore = Math.max(...titleFields.map(field => similarity(entry.normalized, normalize(item[field]))));
       const date = String(item[dateField] || "");
       const year = Number(date.slice(0, 4)) || null;
-      const yearDelta = entry.year && year ? Math.abs(entry.year - year) : 0;
+      const yearDelta = entry.year ? (year ? Math.abs(entry.year - year) : 999) : 0;
       return { item, titleScore, year, yearDelta };
     }).filter(candidate => candidate.titleScore >= 0.9 && candidate.yearDelta <= 1)
       .sort((a, b) => b.titleScore - a.titleScore || a.yearDelta - b.yearDelta || Number(b.item.popularity || 0) - Number(a.item.popularity || 0));
