@@ -470,8 +470,8 @@ export default {
       try{
         const [tv,movie]=await Promise.all([loadSeriesYonkisTmdbMap("tv",env),loadSeriesYonkisTmdbMap("movie",env)]);
         return Response.json({ok:true,mappings:{
-          tv:{mapped:tv.entries.length,unmatched:Number(tv.unmatchedCount||0),snapshot:Number(tv.snapshotCount||0)},
-          movie:{mapped:movie.entries.length,unmatched:Number(movie.unmatchedCount||0),snapshot:Number(movie.snapshotCount||0)}
+          tv:{version:Number(tv.mappingVersion||0),mapped:tv.entries.length,unmatched:Number(tv.unmatchedCount||0),snapshot:Number(tv.snapshotCount||0)},
+          movie:{version:Number(movie.mappingVersion||0),mapped:movie.entries.length,unmatched:Number(movie.unmatchedCount||0),snapshot:Number(movie.snapshotCount||0)}
         },knownMapped:{
           darkTv:tv.entries.some(item=>String(item.id)==="70523"),
           gladiatorMovie:movie.entries.some(item=>String(item.id)==="98"),
