@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths-ignore:
       - "public/seriesyonkis/catalogue-*.json"
+      - ".github/workflows/deploy-cloudflare.yml"
+  workflow_run:
+    workflows: ["Refresh SeriesYonkis catalogue snapshots"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -13,9 +18,12 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Deploy batched filter subworker
         uses: cloudflare/wrangler-action@v3
         with:
