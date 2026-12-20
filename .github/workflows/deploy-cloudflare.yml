@@ -181,7 +181,10 @@ jobs:
           const mapping = await mappingResponse.json();
           if (!mappingResponse.ok || !mapping.ok ||
               Number(mapping.mappings?.tv?.mapped || 0) < 300 ||
-              Number(mapping.mappings?.movie?.mapped || 0) < 1000) {
+              Number(mapping.mappings?.movie?.mapped || 0) < 1000 ||
+              !mapping.knownMapped?.darkTv ||
+              !mapping.knownMapped?.gladiatorMovie ||
+              !mapping.knownMapped?.foreignLanguageHeroMovie) {
             throw new Error("SeriesYonkis-to-TMDB ID mapping is incomplete: " + JSON.stringify(mapping));
           }
           console.log("PASS persistent SeriesYonkis-to-TMDB mappings:", JSON.stringify(mapping.mappings));
