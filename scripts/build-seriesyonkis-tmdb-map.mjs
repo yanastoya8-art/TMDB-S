@@ -71,7 +71,11 @@ for (const media of ["tv", "movie"]) {
   const mapPath = resolve(ROOT, "tmdb-map-" + media + ".json");
   let previous = { entries: [], unmatched: [] };
   try { previous = JSON.parse(await readFile(mapPath, "utf8")); } catch {}
-  if (Number(previous.mappingVersion || 0) !== 2) previous = { entries: [], unmatched: [] };
+  // Preserve already-resolved IDs across mapper revisions, but discard any
+  // prior match that lacks the required release-year evidence.
+  previous.entries = (previous.entries || []).filter(item =>
+    !Number(item.year) || (Number(String(item.release_date || "").slice(0, 4)) > 0 &&
+      Math.abs(Number(item.year) - Number(String(item.release_date || "").slice(0, 4))) <= 1));
   const currentEntries = (snapshot.entries || []).map(entry => ({
     ...entry,
     key: String(entry.normalized) + ":" + String(entry.year || "")
