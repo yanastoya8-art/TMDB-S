@@ -129,7 +129,7 @@ for (const media of ["tv", "movie"]) {
     const direct = yearCandidates.filter(candidate => candidate.titleScore >= 0.9);
     const aliasMatches = [];
     const altTitleFailures = [];
-    for (const candidate of yearCandidates.slice(0, 8)) {
+    for (const candidate of (direct.length ? [] : yearCandidates.filter(candidate => candidate.titleScore >= 0.5).slice(0, 2))) {
       try {
         const alternatives = await tmdbAlternativeTitles(media, candidate.item.id);
         const aliasScore = Math.max(0, ...alternatives.map(value =>
