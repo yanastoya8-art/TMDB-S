@@ -59,14 +59,14 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   const merged=new Map<number,any>();
   for(const page of pages) {
     const pageResults:any[]=[];
-    for(let offset=0;offset<20;offset+=5) {
+    for(let offset=0;offset<20;offset+=2) {
       let lastError:Error|undefined;
       let completed=false;
       for(let attempt=0;attempt<3&&!completed;attempt++) {
         try {
           const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-pages",{
             method:"POST",headers:{"content-type":"application/json"},
-            body:JSON.stringify({...payload,pages:[page],offset,limit:5}),signal:AbortSignal.timeout(60_000)
+            body:JSON.stringify({...payload,pages:[page],offset,limit:2}),signal:AbortSignal.timeout(60_000)
           }));
           if(!response.ok) {
             const retryAfter=response.headers.get("Retry-After")||"";
