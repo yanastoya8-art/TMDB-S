@@ -87,15 +87,42 @@ jobs:
             const url = new URL(path, base);
             url.search = params.toString();
             const started = Date.now();
-            const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
-            const body = await response.json();
-            if (!response.ok || body.error) throw new Error(path + " failed: " + JSON.stringify(body).slice(0,1000));
-            return { body, cache: response.headers.get("x-cache") || "MISS", ms: Date.now()-started };
+            let lastError;
+            for (let attempt = 0; attempt < 4; attempt++) {
+              try {
+                const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+                const raw = await response.text();
+                let body;
+                try { body = JSON.parse(raw); }
+                catch {
+                  throw new Error(path + " returned non-JSON HTTP " + response.status +
+                    " (" + (response.headers.get("content-type") || "unknown content type") + "): " + raw.slice(0,300));
+                }
+                if (!response.ok || body.error) {
+                  const error = new Error(path + " failed HTTP " + response.status + ": " + JSON.stringify(body).slice(0,1000));
+                  if (![429,500,502,503,504,520,522,524].includes(response.status)) throw error;
+                  lastError = error;
+                } else {
+                  return { body, cache: response.headers.get("x-cache") || "MISS", ms: Date.now()-started };
+                }
+              } catch (error) {
+                lastError = error instanceof Error ? error : new Error(String(error));
+                if (!/non-JSON HTTP (?:200|4\d\d)/.test(lastError.message) &&
+                    !/HTTP (?:400|401|403|404):/.test(lastError.message)) {
+                  // Transient edge failures can return an HTML error page instead
+                  // of the catalogue's JSON response. Retry the same cursor.
+                } else {
+                  throw lastError;
+                }
+              }
+              if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1500 * Math.pow(2, attempt)));
+            }
+            throw lastError || new Error(path + " failed after transient-response retries.");
           }
           async function getComplete(path, params, label) {
             const started = Date.now();
             let latest;
-            for (let attempt = 0; attempt < 50; attempt++) {
+            for (let attempt = 0; attempt < 100; attempt++) {
               latest = await get(path, params);
               if (!latest.body.partial) {
                 if (latest.body.has_more && (latest.body.results || []).length < 30) {
@@ -107,7 +134,7 @@ jobs:
                 "partial results=" + (latest.body.results || []).length, "shards=" + latest.body.tmdbPagesScanned);
               await new Promise(resolve => setTimeout(resolve, 250));
             }
-            throw new Error(label + " remained partial after 50 resumable scan batches.");
+            throw new Error(label + " remained partial after 100 resumable scan batches.");
           }
           const common = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2026",
