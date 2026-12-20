@@ -115,7 +115,8 @@ jobs:
           if (!second.body.results?.length || second.body.results.length > 30) throw new Error("Page 2 returned no eligible titles or exceeded its page size.");
           if (!Number.isFinite(second.body.seriesYonkisChecks) ||
               second.body.seriesYonkisChecks < Number(first.body.seriesYonkisChecks || 0) ||
-              !Number.isFinite(second.body.seriesYonkisMatches)) {
+              !Number.isFinite(second.body.seriesYonkisMatches) ||
+              Number(second.body.seriesYonkisMatches) < 1) {
             throw new Error("SeriesYonkis qualification counters were lost while resuming TMDB page 2.");
           }
           console.log("PASS SeriesYonkis fallback cursor page 2:", "checks=" + second.body.seriesYonkisChecks,
