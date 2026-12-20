@@ -117,7 +117,13 @@ async function scanSeriesYonkis(body,media,env){
     matches+=checked.filter(item=>item.seriesYonkisMatched).length;
     const failed=checked.filter(item=>item.verificationError);
     if(failed.length) return {error:"SeriesYonkis mapped-title verification failed.",retryable:true,failedIds:failed.map(item=>item.id)};
-    results.push(...checked.filter(item=>item.eligible));
+    const eligibleIds=new Set(checked.filter(item=>item.eligible).map(item=>String(item.id)));
+    results.push(...batch.slice(offset,offset+2).filter(item=>eligibleIds.has(String(item.id))).map(item=>({
+      ...item,
+      name:media==="tv"?(item.title||item.name):item.name,
+      original_name:media==="tv"?(item.original_title||item.original_name):item.original_name,
+      first_air_date:media==="tv"?(item.release_date||item.first_air_date):item.first_air_date
+    })));
   }
   const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
   const sortBoundary=boundaryValues.length?boundaryValues.reduce((best,value)=>{
@@ -492,7 +498,7 @@ export default {
         ]);
         const darkEligibility=await evaluate({
           ...darkDetails,id:70523,genre_ids:(darkDetails.genres||[]).map(g=>g.id),
-          first_air_date:darkDetails.first_air_date,origin_country:darkDetails.origin_country
+          first_air_date:darkDetails.first_air_date,origin_country:darkDetails.origin_country,seriesyonkisMapped:true
         },"tv",env,[],["US","GB","CA","AU","MX","ES","AR","CU"],["en","es"],[],"US",13,99,false,20,false);
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
           knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
