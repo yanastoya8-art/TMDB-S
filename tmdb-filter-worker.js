@@ -491,7 +491,12 @@ export default {
         japanBeforeChina:preferredCertificationEntries("tv",{content_ratings:{results:[make("JP","R15+"),make("CN","18+")]}}),
         chinaFallback:preferredCertificationEntries("tv",{content_ratings:{results:[make("CN","儿童不宜")]}})
       };
-      return Response.json({ok:true,recognized,precedence});
+      return Response.json({ok:true,recognized,precedence,floorChecks:{
+        allAgesRejected:!passesCertificationFloor(["0"],13,99,false),
+        unknownRejected:!passesCertificationFloor(["unrecognized"],13,99,false),
+        minimumAccepted:passesCertificationFloor(["13+"],13,99,false),
+        belowMinimumRejected:!passesCertificationFloor(["12+"],13,99,false)
+      }});
     }
     if(request.method==="GET"&&url.pathname==="/seriesyonkis-health"){
       try{
