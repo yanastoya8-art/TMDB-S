@@ -120,7 +120,8 @@ async function scanSeriesYonkis(body,media,env){
     const failed=checked.filter(item=>item.verificationError);
     if(failed.length) return {error:"SeriesYonkis mapped-title verification failed.",retryable:true,failedIds:failed.map(item=>item.id)};
     const eligibleIds=new Set(checked.filter(item=>item.eligible).map(item=>String(item.id)));
-    results.push(...batchItems.filter(item=>eligibleIds.has(String(item.id))).map((item,index)=>{
+    results.push(...batchItems.map((item,index)=>({item,index}))
+      .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>{
       const details=detailRows[index]||{};
       return {...details,...item,
         title:media==="movie"?(details.title||item.title):undefined,
