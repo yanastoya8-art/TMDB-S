@@ -123,7 +123,6 @@ async function tmdbDetails(media,id,env){
   url.searchParams.set("append_to_response",append);
   let lastError;
   for(let attempt=0;attempt<3;attempt++){
-    let retryDelay=0;
     try{
       const response=await fetchTmdbWithLimit(url,{
         headers:{accept:"application/json"},
@@ -141,7 +140,7 @@ async function tmdbDetails(media,id,env){
         if(response.status===404) return null;
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
         if(response.status!==429&&response.status<500) throw lastError;
-        retryDelay=tmdbRetryDelay(response,attempt);
+        const retryDelay=tmdbRetryDelay(response,attempt);
         if(attempt<2) await new Promise(resolve=>setTimeout(resolve,retryDelay));
         continue;
       }
@@ -465,7 +464,7 @@ export default {
               retryable:true,
               failedIds:failed.map(v=>v.id),
               failures:failed.slice(0,5).map(v=>({id:v.id,error:v.error}))
-            },{status:503,headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+            },{status:503,headers:{"cache-control":"no-store","access-control-allow-origin":"*","retry-after":"4"}});
           }
         }
         const eligibleIds=new Set(results.filter(v=>v.eligible).map(v=>String(v.id)));
