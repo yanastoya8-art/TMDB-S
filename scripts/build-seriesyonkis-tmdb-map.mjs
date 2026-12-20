@@ -32,7 +32,7 @@ async function tmdbSearch(media, entry) {
   const wait = Math.max(0, nextRequestAt - Date.now());
   nextRequestAt = Math.max(Date.now(), nextRequestAt) + 300;
   if (wait) await sleep(wait);
-  const params = new URLSearchParams({ api_key: API_KEY, query: entry.normalized, include_adult: "false", page: "1" });
+  const params = new URLSearchParams({ api_key: API_KEY, query: entry.normalized, language: "es-ES", include_adult: "false", page: "1" });
   if (entry.year) params.set(media === "movie" ? "year" : "first_air_date_year", String(entry.year));
   let lastError;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -71,6 +71,7 @@ for (const media of ["tv", "movie"]) {
   const mapPath = resolve(ROOT, "tmdb-map-" + media + ".json");
   let previous = { entries: [], unmatched: [] };
   try { previous = JSON.parse(await readFile(mapPath, "utf8")); } catch {}
+  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 3;
   // Preserve already-resolved IDs across mapper revisions, but discard any
   // prior match that lacks the required release-year evidence.
   previous.entries = (previous.entries || []).filter(item =>
@@ -84,7 +85,7 @@ for (const media of ["tv", "movie"]) {
   const mapped = new Map((previous.entries || []).filter(item => currentKeys.has(item.key)).map(item => [item.key, item]));
   const unmatched = new Map((previous.unmatched || []).filter(item => currentKeys.has(item.key)).map(item => [item.key, item]));
   const todo = currentEntries.filter(entry => !mapped.has(entry.key) &&
-    (!unmatched.has(entry.key) || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
+    (retryAllUnmatched || !unmatched.has(entry.key) || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
   console.log(media, "snapshot", snapshot.entries.length, "already mapped", mapped.size, "to map", todo.length);
   const failed = await mapLimit(todo, 6, async entry => {
     const data = await tmdbSearch(media, entry);
@@ -122,7 +123,7 @@ for (const media of ["tv", "movie"]) {
   });
   const payload = {
     source: "SeriesYonkis sitemap mapped to TMDB",
-    mappingVersion: 2,
+    mappingVersion: 3,
     generatedAt: new Date().toISOString(),
     media,
     snapshotCount: snapshot.entries.length,
