@@ -89,6 +89,30 @@ test("normalizes DoramasFlix TV details to the native TMDB browse shape", () => 
   assert.equal("content_ratings" in result, false);
 });
 
+test("normalizes mapped movie details to the native TMDB browse shape", () => {
+  const result = normalizeMappedBrowseResult({
+    id: 98, title: "Gladiator", original_title: "Gladiator",
+    release_date: "2000-05-01", original_language: "en", origin_country: ["US"],
+    genre_ids: [28, 18], seriesyonkisMapped: true
+  }, {
+    id: 98, title: "Gladiator", original_title: "Gladiator",
+    overview: "A general seeks justice.", poster_path: "/poster.jpg",
+    backdrop_path: "/backdrop.jpg", release_date: "2000-05-01",
+    original_language: "en", origin_country: ["US"], popularity: 45.2,
+    vote_average: 8.1, vote_count: 10000, adult: false,
+    genres: [{ id: 28 }, { id: 18 }],
+    belongs_to_collection: { id: 1, name: "Collection" }
+  }, "movie");
+
+  assert.equal(result.media_type, "movie");
+  assert.equal(result.id, 98);
+  assert.equal(result.title, "Gladiator");
+  assert.equal(result.original_title, "Gladiator");
+  assert.deepEqual(result.genre_ids, [28, 18]);
+  assert.equal(result.seriesyonkisMapped, true);
+  assert.equal("belongs_to_collection" in result, false);
+});
+
 test("uses valid snapshot fallbacks and drops malformed optional values", () => {
   const result = normalizeMappedBrowseResult({
     id: "123",
