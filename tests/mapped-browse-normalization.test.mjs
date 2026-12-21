@@ -1,0 +1,141 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { normalizeMappedBrowseResult } from "../tmdb-filter-worker.js";
+
+test("normalizes SeriesYonkis TV details to the native TMDB browse shape", () => {
+  const result = normalizeMappedBrowseResult({
+    id: 70523,
+    title: "Dark",
+    original_title: "Dark",
+    release_date: "2017-12-01",
+    original_language: "de",
+    origin_country: ["DE"],
+    genre_ids: [18, 9648],
+    seriesyonkisMapped: true
+  }, {
+    id: 70523,
+    name: "Dark",
+    original_name: "Dark",
+    overview: "A family saga.",
+    poster_path: "/poster.jpg",
+    backdrop_path: "/backdrop.jpg",
+    first_air_date: "2017-12-01",
+    original_language: "de",
+    origin_country: ["DE"],
+    popularity: 123.4,
+    vote_average: 8.4,
+    vote_count: 9000,
+    adult: false,
+    genres: [{ id: 18, name: "Drama" }, { id: 9648, name: "Mystery" }],
+    seasons: [{ id: 1, season_number: 1, episode_count: 10, air_date: "2017-12-01" }],
+    episode_run_time: [50],
+    content_ratings: { results: [] },
+    production_companies: [{ id: 1, name: "Example" }]
+  }, "tv");
+
+  assert.equal(result.media_type, "tv");
+  assert.equal(result.id, 70523);
+  assert.equal(result.name, "Dark");
+  assert.equal(result.original_name, "Dark");
+  assert.deepEqual(result.genre_ids, [18, 9648]);
+  assert.equal(result.seriesyonkisMapped, true);
+  assert.equal("seasons" in result, false);
+  assert.equal("episode_run_time" in result, false);
+  assert.equal("content_ratings" in result, false);
+  assert.equal("production_companies" in result, false);
+});
+
+test("normalizes DoramasFlix TV details to the native TMDB browse shape", () => {
+  const result = normalizeMappedBrowseResult({
+    id: 270420,
+    title: "No Tail to Tell",
+    original_title: "No Tail to Tell",
+    release_date: "2025-01-01",
+    original_language: "ko",
+    origin_country: ["KR"],
+    genre_ids: [18, 10765],
+    doramasflixMapped: true
+  }, {
+    id: 270420,
+    name: "No Tail to Tell",
+    original_name: "Gwi-gong-jae",
+    overview: "A fantasy drama.",
+    poster_path: "/poster.jpg",
+    backdrop_path: "/backdrop.jpg",
+    first_air_date: "2025-01-01",
+    original_language: "ko",
+    origin_country: ["KR"],
+    popularity: "45.2",
+    vote_average: "8.1",
+    vote_count: "10000",
+    adult: false,
+    genres: [{ id: 18 }, { id: 10765 }],
+    seasons: [{ id: 1, season_number: 1, episode_count: 12 }],
+    episode_run_time: [60],
+    content_ratings: { results: [] }
+  }, "tv");
+
+  assert.equal(result.media_type, "tv");
+  assert.equal(result.id, 270420);
+  assert.equal(result.name, "No Tail to Tell");
+  assert.equal(result.original_name, "Gwi-gong-jae");
+  assert.equal(result.popularity, 45.2);
+  assert.equal(result.vote_average, 8.1);
+  assert.equal(result.vote_count, 10000);
+  assert.deepEqual(result.genre_ids, [18, 10765]);
+  assert.equal(result.doramasflixMapped, true);
+  assert.equal("seasons" in result, false);
+  assert.equal("episode_run_time" in result, false);
+  assert.equal("content_ratings" in result, false);
+});
+
+test("normalizes mapped movie details to the native TMDB browse shape", () => {
+  const result = normalizeMappedBrowseResult({
+    id: 98, title: "Gladiator", original_title: "Gladiator",
+    release_date: "2000-05-01", original_language: "en", origin_country: ["US"],
+    genre_ids: [28, 18], seriesyonkisMapped: true
+  }, {
+    id: 98, title: "Gladiator", original_title: "Gladiator",
+    overview: "A general seeks justice.", poster_path: "/poster.jpg",
+    backdrop_path: "/backdrop.jpg", release_date: "2000-05-01",
+    original_language: "en", origin_country: ["US"], popularity: 45.2,
+    vote_average: 8.1, vote_count: 10000, adult: false,
+    genres: [{ id: 28 }, { id: 18 }],
+    belongs_to_collection: { id: 1, name: "Collection" }
+  }, "movie");
+
+  assert.equal(result.media_type, "movie");
+  assert.equal(result.id, 98);
+  assert.equal(result.title, "Gladiator");
+  assert.equal(result.original_title, "Gladiator");
+  assert.deepEqual(result.genre_ids, [28, 18]);
+  assert.equal(result.seriesyonkisMapped, true);
+  assert.equal("belongs_to_collection" in result, false);
+});
+
+test("uses valid snapshot fallbacks and drops malformed optional values", () => {
+  const result = normalizeMappedBrowseResult({
+    id: "123",
+    title: "Mapped title",
+    original_language: "ko",
+    origin_country: ["KR"],
+    genre_ids: [18, "invalid", -1],
+    popularity: 12.5,
+    vote_average: 7.2,
+    vote_count: 50
+  }, {
+    id: 123,
+    name: "Mapped title",
+    popularity: -1,
+    vote_average: 99,
+    vote_count: -5,
+    genres: [{ id: 18 }, { id: "bad" }, { id: -1 }],
+    seasons: [{ id: "not-an-integer", season_number: "one" }]
+  }, "tv");
+
+  assert.equal(result.popularity, 12.5);
+  assert.equal(result.vote_average, 7.2);
+  assert.equal(result.vote_count, 50);
+  assert.deepEqual(result.genre_ids, [18]);
+  assert.equal("seasons" in result, false);
+});
