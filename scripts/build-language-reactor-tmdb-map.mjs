@@ -75,9 +75,9 @@ async function tmdb(path, params = {}) {
   }
   throw lastError || new Error("TMDB request failed");
 }
-async function searchTitles(media, entry, query) {
+async function searchTitles(media, entry, query, withYear = true) {
   const params = { query, language: "en-US", include_adult: "false", page: 1 };
-  if (entry.year) params[media === "movie" ? "year" : "first_air_date_year"] = entry.year;
+  if (withYear && entry.year) params[media === "movie" ? "year" : "first_air_date_year"] = entry.year;
   const result = await tmdb("/search/" + media, params);
   return Array.isArray(result.results) ? result.results : [];
 }
@@ -108,8 +108,7 @@ async function mapLimit(items, limit, callback) {
 async function mapEntry(media, entry) {
   const queries = [...new Set([entry.englishTitle, entry.title].map(value => String(value || "").trim()).filter(Boolean))];
   const candidatesById = new Map();
-  for (const query of queries) {
-    const results = await searchTitles(media, entry, query);
+  const collect = results => {
     for (const item of results) {
       const candidate = candidateScore(media, item, entry);
       if (!candidate.languageMatches || candidate.yearDelta > 1 || candidate.score < 0.48) continue;
@@ -117,6 +116,13 @@ async function mapEntry(media, entry) {
       const previous = candidatesById.get(key);
       if (!previous || candidate.score > previous.score) candidatesById.set(key, candidate);
     }
+  };
+  for (const query of queries) collect(await searchTitles(media, entry, query, true));
+  if (!candidatesById.size) {
+    // Netflix's catalogue year can differ by one year from TMDB's first-air
+    // date. Retry without a year constraint, then enforce the ±1-year match
+    // locally before checking the exact IMDb external ID.
+    for (const query of queries) collect(await searchTitles(media, entry, query, false));
   }
   const candidates = [...candidatesById.values()].sort((a, b) =>
     b.score - a.score || a.yearDelta - b.yearDelta || Number(b.item.popularity || 0) - Number(a.item.popularity || 0));
