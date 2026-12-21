@@ -30,7 +30,7 @@ jobs:
             url.search = params.toString();
             const started = Date.now();
             let lastError;
-            for (let attempt = 0; attempt < 6; attempt++) {
+            for (let attempt = 0; attempt < 8; attempt++) {
               try {
                 const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
                 const raw = await response.text();
@@ -57,7 +57,7 @@ jobs:
                   throw lastError;
                 }
               }
-              if (attempt < 5) await new Promise(resolve => setTimeout(resolve, Math.min(12000, 1500 * Math.pow(2, attempt))));
+              if (attempt < 7) await new Promise(resolve => setTimeout(resolve, Math.min(20000, 1500 * Math.pow(2, attempt))));
             }
             throw lastError || new Error(path + " failed after transient-response retries.");
           }
@@ -81,7 +81,7 @@ jobs:
           const common = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2026",
             minRating: "6", minRuntime: "20", minAgeRating: "13", maxAgeRating: "99", languageInclude: "en,es",
-            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU"
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", genreInclude: "sci-fi"
           });
           const first = await getComplete("/api/eclipse/tv", new URLSearchParams([...common, ["page","1"]]), "TV page 1");
           if (!first.body.results?.length || first.body.results.length > 30) throw new Error("Page 1 returned no eligible titles or exceeded its page size.");
@@ -116,7 +116,9 @@ jobs:
             for (const item of next.body.results) seenPages.add(String(item.id));
             console.log("PASS page " + page + ":", next.ms + "ms", "cache=" + next.cache, "no duplicates");
           }
-          const animationParams = new URLSearchParams([...common, ["genreInclude","animation"], ["page","1"]]);
+          const animationParams = new URLSearchParams(common);
+          animationParams.set("genreInclude", "animation");
+          animationParams.set("page", "1");
           const animation = await getComplete("/api/eclipse/tv", animationParams, "Animation-filtered TV page 1");
           if (!Array.isArray(animation.body.results) || !animation.body.results.length || animation.body.results.length > 30) throw new Error("Animation filter returned no eligible results or exceeded its page size.");
           const animeLeak = animation.body.results.filter(x =>
@@ -237,6 +239,42 @@ jobs:
           console.log("PASS Fantasy/Sci-Fi SeriesYonkis results across pages 1-2:",
             mappedFantasySciFi.map(x => ({id:x.id,name:x.name,language:x.original_language})));
 
+          // DoramasFlix is queried through two independent dubbed-only paths
+          // (Castellano and Latino). The Remarried Empress is already mapped
+          // by SeriesYonkis; No Tail to Tell is a DoramasFlix-only fallback.
+          const 2026FantasyParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2026", yearTo: "2026",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
+            genreInclude: "fantasy,sci-fi", page: "1"
+          });
+          const 2026Fantasy = await getComplete("/api/eclipse/tv", 2026FantasyParams, "2026 Fantasy/Sci-Fi doramas");
+          const 2026Ids = new Set(2026Fantasy.body.results.map(x => String(x.id)));
+          if (!2026Ids.has("279246") || !2026Ids.has("270420")) {
+            throw new Error("The Remarried Empress (SeriesYonkis) or No Tail to Tell (DoramasFlix Latino) is missing from the filtered 2026 browse page: " +
+              JSON.stringify({ids:[...2026Ids],doramasFlixMatches:2026Fantasy.body.doramasFlixMatches}));
+          }
+          console.log("PASS SeriesYonkis + DoramasFlix 2026 Fantasy/Sci-Fi:", ["279246","270420"].map(id =>
+            2026Fantasy.body.results.find(x => String(x.id) === id)?.name || 2026Fantasy.body.results.find(x => String(x.id) === id)?.title));
+
+          const 2023FantasyParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2023", yearTo: "2023",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
+            genreInclude: "fantasy,sci-fi", page: "1"
+          });
+          const 2023Fantasy = await getComplete("/api/eclipse/tv", 2023FantasyParams, "2023 Fantasy/Sci-Fi doramas");
+          const yuYu = 2023Fantasy.body.results.find(x => String(x.id) === "121659");
+          if (!yuYu || String(yuYu.original_language || "").toLowerCase() !== "ja") {
+            throw new Error("Live-action Yu Yu Hakusho did not reach the 2023 Fantasy/Sci-Fi browse page: " +
+              JSON.stringify({ids:2023Fantasy.body.results.map(x=>x.id)}));
+          }
+          console.log("PASS live-action Yu Yu Hakusho Fantasy/Sci-Fi browse:", yuYu.name);
+
           const mappedMovieParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2002", yearTo: "2002",
             minRating: "6", minVotes: "1", minRuntime: "20",
@@ -259,10 +297,13 @@ jobs:
               Number(mapping.mappings?.movie?.version || 0) !== 7 ||
               Number(mapping.mappings?.tv?.mapped || 0) < 300 ||
               Number(mapping.mappings?.movie?.mapped || 0) < 1000 ||
+              Number(mapping.mappings?.doramasflix?.mapped || 0) < 1 ||
+              Number(mapping.mappings?.doramasflix?.alreadyMappedBySeriesYonkis || 0) !== 0 ||
               !mapping.knownMapped?.darkTv ||
               !mapping.knownMapped?.gladiatorMovie ||
               !mapping.knownMapped?.foreignLanguageHeroMovie ||
-              !mapping.knownMapped?.piratesBlackPearl || !mapping.knownMapped?.genieMakeAWish || !mapping.knownMapped?.remarriedEmpress || !mapping.knownMapped?.yuYuHakushoLiveAction) {
+              !mapping.knownMapped?.piratesBlackPearl || !mapping.knownMapped?.genieMakeAWish || !mapping.knownMapped?.remarriedEmpress || !mapping.knownMapped?.yuYuHakushoLiveAction ||
+              !mapping.knownMapped?.noTailToTell) {
             throw new Error("SeriesYonkis-to-TMDB ID mapping is incomplete: " + JSON.stringify(mapping));
           }
           console.log("PASS persistent SeriesYonkis-to-TMDB mappings:", JSON.stringify(mapping.mappings));
@@ -406,6 +447,7 @@ jobs:
           console.log("PASS rating-descending page 3:", ratingSortedPage3.ms + "ms");
           
           const oldestTvParams = new URLSearchParams(common);
+          oldestTvParams.delete("genreInclude");
           oldestTvParams.set("sort_by", "first_air_date.asc");
           oldestTvParams.set("yearTo", "1994");
           const oldestTv = await getComplete("/api/eclipse/tv", oldestTvParams, "1994 TV boundary");
@@ -415,6 +457,7 @@ jobs:
           console.log("PASS 1994 TV boundary:", oldestTv.body.results.length + " eligible titles");
 
           const rangeOldestTvParams = new URLSearchParams(common);
+          rangeOldestTvParams.delete("genreInclude");
           rangeOldestTvParams.set("sort_by", "first_air_date.asc");
           const rangeOldestTv = await getComplete("/api/eclipse/tv", rangeOldestTvParams, "Full-range oldest TV page");
           if (!rangeOldestTv.body.results?.length ||
@@ -425,6 +468,7 @@ jobs:
           console.log("PASS full-range oldest TV shard:", rangeOldestTv.ms + "ms", rangeOldestTv.body.results.length + " titles");
 
           const rangeOldestMovieParams = new URLSearchParams(common);
+          rangeOldestMovieParams.delete("genreInclude");
           rangeOldestMovieParams.set("sort_by", "primary_release_date.asc");
           const rangeOldestMovies = await getComplete("/api/eclipse/movies", rangeOldestMovieParams, "Full-range oldest movie page");
           if (!rangeOldestMovies.body.results?.length ||
@@ -435,6 +479,7 @@ jobs:
           console.log("PASS full-range oldest movie shard:", rangeOldestMovies.ms + "ms", rangeOldestMovies.body.results.length + " titles");
 
           const oldestMovieParams = new URLSearchParams(movieParams);
+          oldestMovieParams.delete("genreInclude");
           oldestMovieParams.set("sort_by", "primary_release_date.asc");
           oldestMovieParams.set("yearTo", "1994");
           const oldestMovies = await getComplete("/api/eclipse/movies", oldestMovieParams, "1994 movie boundary");
