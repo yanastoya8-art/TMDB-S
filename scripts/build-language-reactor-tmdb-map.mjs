@@ -16,7 +16,9 @@ const MANUAL_TMDB_ID_OVERRIDES = {
   "movie:tt27654431": { id: 1337997, originalLanguage: "hi" }, // Anuja
   "movie:tt21432050": { id: 1023994, originalLanguage: "yo" }, // Aníkúlápó
   "movie:tt15374214": { id: 1005774, originalLanguage: "yo" }, // Elesin Oba
-  "movie:tt31691318": { id: 1311550, originalLanguage: "yo" }  // House of Ga'a
+  "movie:tt31691318": { id: 1311550, originalLanguage: "yo" }, // House of Ga'a
+  "movie:tt32615298": { id: 1310259, originalLanguage: "zu" }, // Lobola Man
+  "movie:tt39354078": { id: 1618945, originalLanguage: "zu" }  // Yoh! Bestie
 };
 
 let requestGate = Promise.resolve();
@@ -318,7 +320,7 @@ for (const media of ["tv", "movie"]) {
   }, {});
   const payload = {
     source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB detail-language verification",
-    mappingVersion: 8,
+    mappingVersion: 9,
     mappingMethodCounts,
     generatedAt: new Date().toISOString(),
     country: "ES",
