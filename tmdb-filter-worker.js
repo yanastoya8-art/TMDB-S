@@ -112,7 +112,8 @@ export function normalizeMappedBrowseResult(item,details,media){
       const raw=Array.isArray(detail.genres)?detail.genres.map(genre=>genre?.id):
         (Array.isArray(detail.genre_ids)?detail.genre_ids:snapshot.genre_ids);
       if(!Array.isArray(raw)) return undefined;
-      return raw.map(value=>Number(value)).filter(value=>Number.isInteger(value)&&value>0&&value<=2147483647);
+      const tmdbIds=raw.map(value=>Number(value)).filter(value=>Number.isInteger(value)&&value>0&&value<=2147483647);
+      return [...new Set([...tmdbIds,...doramasFlixSourceGenreIds(snapshot)])];
     })()
   };
   if(media==="movie"){
