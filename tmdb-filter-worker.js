@@ -685,6 +685,33 @@ export default {
         belowMinimumRejected:!passesCertificationFloor(["12+"],13,99,false)
       }});
     }
+    if(request.method==="GET"&&url.pathname==="/language-reactor-health"){
+      try{
+        const [tv,movie]=await Promise.all([
+          loadLanguageReactorTmdbMap("tv",env),
+          loadLanguageReactorTmdbMap("movie",env)
+        ]);
+        const find=(entries,title)=>entries.find(item=>normalizeTitle(item.sourceTitle||item.title)===normalizeTitle(title))||null;
+        return Response.json({ok:true,source:"Language Reactor Netflix Spanish-dubbed catalogue",
+          sourceUrl:"https://www.languagereactor.com/c/es/st/t_st_br_seriesSciFi_dubbed_es",
+          country:"ES",dubLanguage:"es",
+          counts:{
+            tv:{snapshot:Number(tv.snapshotCount||0),mapped:Number(tv.mappedCount||tv.entries?.length||0),unmatched:Number(tv.unmatchedCount||0),requestFailures:Number(tv.requestFailureCount||0)},
+            movie:{snapshot:Number(movie.snapshotCount||0),mapped:Number(movie.mappedCount||movie.entries?.length||0),unmatched:Number(movie.unmatchedCount||0),requestFailures:Number(movie.requestFailureCount||0)}
+          },
+          knownMatches:{
+            darkTv:find(tv.entries||[],"Dark"),
+            squidGameTv:find(tv.entries||[],"Squid Game"),
+            parasiteMovie:find(movie.entries||[],"Parasite"),
+            allQuietMovie:find(movie.entries||[],"All Quiet on the Western Front")
+          },
+          samples:{
+            tv:(tv.entries||[]).slice(0,8).map(item=>({id:item.id,title:item.sourceTitle,language:item.original_language,year:item.year})),
+            movie:(movie.entries||[]).slice(0,8).map(item=>({id:item.id,title:item.sourceTitle,language:item.original_language,year:item.year}))
+          }
+        });
+      }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Language Reactor health check failed"},{status:503});}
+    }
     if(request.method==="GET"&&url.pathname==="/seriesyonkis-health"){
       try{
         const [tv,movie]=await Promise.all([
