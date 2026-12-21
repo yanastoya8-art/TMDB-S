@@ -46,6 +46,9 @@ jobs:
             echo "DoramasFlix snapshot is unchanged."
             exit 0
           fi
+          git stash push -m "DoramasFlix refresh snapshot"
           git pull --rebase origin main
+          git stash pop
+          git add public/doramasflix/catalogue-tv.json public/doramasflix/tmdb-map-tv.json
           git commit -m "Refresh DoramasFlix Spanish-dubbed dorama map"
           git push origin HEAD:main
