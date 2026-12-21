@@ -12,6 +12,8 @@ const MANUAL_TMDB_ID_OVERRIDES = {
   // original_language field is wrong or its find/search endpoints omit them.
   // Every override still validates exact TMDB title/year and IMDb ID when set.
   "tv:tt11564258": { id: 210195, originalLanguage: "sv" },  // The Playlist
+  "tv:tt10075318": { id: 96348, originalLanguage: "tr" },    // The Gift / Atiye
+  "tv:tt8726102": { id: 206903, originalLanguage: "th" },    // Thai Cave Rescue
   "movie:tt4882376": { id: 433247, originalLanguage: "km" }, // First They Killed My Father
   "movie:tt27654431": { id: 1337997, originalLanguage: "hi" }, // Anuja
   "movie:tt21432050": { id: 1023994, originalLanguage: "yo" }, // Aníkúlápó
@@ -320,7 +322,7 @@ for (const media of ["tv", "movie"]) {
   }, {});
   const payload = {
     source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB detail-language verification",
-    mappingVersion: 9,
+    mappingVersion: 10,
     mappingMethodCounts,
     generatedAt: new Date().toISOString(),
     country: "ES",
