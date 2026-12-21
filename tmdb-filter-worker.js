@@ -531,6 +531,23 @@ export default {
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
     if(!env.TMDB_API_KEY)return Response.json({error:"TMDB_API_KEY secret is missing."},{status:500});
+    if(url.pathname==="/search-verify") {
+      const items=Array.isArray(body.items)?body.items:[];
+      if(items.length>100) return Response.json({error:"Search verification accepts at most 100 candidates."},{status:400});
+      const mapping=await loadSeriesYonkisTmdbMap(media,env);
+      const mappedIDs=new Set((mapping.entries||[]).map(item=>String(item.id)));
+      const acceptedIDs=[];
+      for(const item of items) {
+        const id=String(item?.id||"");
+        if(!id) continue;
+        const native=["en","es"].includes(normalizeLanguage(item.original_language));
+        if(native||mappedIDs.has(id)) acceptedIDs.push(id);
+      }
+      return Response.json({acceptedIds:[...new Set(acceptedIDs)],checked:items.length,
+        nativeAccepted:items.filter(item=>["en","es"].includes(normalizeLanguage(item?.original_language))).length,
+        seriesYonkisAccepted:items.filter(item=>!["en","es"].includes(normalizeLanguage(item?.original_language))&&mappedIDs.has(String(item?.id||""))).length},
+        {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+    }
     if(url.pathname==="/scan-page"||url.pathname==="/scan-pages") {
       const requested=Array.isArray(body.pages)?body.pages:[body.page];
       const pages=requested.map(value=>Math.max(1,Math.min(500,Number(value)||1)));
