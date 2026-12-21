@@ -89,6 +89,7 @@ function toEntry(doc, media) {
   if (media === "movie" && info.type !== "movie") return null;
   return {
     title,
+    englishTitle: String(info.englishTitle || "").trim() || null,
     netflixId,
     imdbId,
     original_language: originalLanguage,
