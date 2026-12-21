@@ -98,7 +98,7 @@ for (const media of ["tv", "movie"]) {
   // Revisit old no-match and ambiguous records after improving the matching
   // pipeline. Previously these were held for 30 days, so a corrected matcher
   // could not recover them during ordinary daily refreshes.
-  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 6;
+  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 7;
   // Preserve already-resolved IDs across mapper revisions, but discard any
   // prior match that lacks the required release-year evidence.
   previous.entries = (previous.entries || []).filter(item =>
@@ -115,6 +115,38 @@ for (const media of ["tv", "movie"]) {
     (retryAllUnmatched || !unmatched.has(entry.key) || unmatched.get(entry.key)?.reason === "request-failed" || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
   console.log(media, "snapshot", snapshot.entries.length, "already mapped", mapped.size, "to map", todo.length);
   const failed = await mapLimit(todo, 10, async entry => {
+    // This SeriesYonkis Spanish slug is an exact, independently verified
+    // alias for TMDB's Genie, Make a Wish (TV 228689). The generic alias
+    // matcher found multiple near-identical alternatives and marked it
+    // ambiguous, which silently removed a valid mapped Korean fantasy show.
+    const verifiedOverrideId = media === "tv" &&
+      entry.normalized === "el genio y los deseos" && Number(entry.year) === 2025
+      ? 228689 : null;
+    if (verifiedOverrideId) {
+      const response = await fetch("https://api.themoviedb.org/3/tv/" + verifiedOverrideId +
+        "?" + new URLSearchParams({ api_key: API_KEY }));
+      if (!response.ok) throw new Error("TMDB verified alias lookup HTTP " + response.status);
+      const item = await response.json();
+      const mappedYear = Number(String(item.first_air_date || "").slice(0, 4));
+      if (Number(item.id) !== verifiedOverrideId || mappedYear !== 2025 ||
+          String(item.original_language || "").toLowerCase() !== "ko") {
+        throw new Error("Verified Genie, Make a Wish override did not match the expected TMDB TV record.");
+      }
+      mapped.set(entry.key, {
+        key: entry.key, normalized: entry.normalized, year: entry.year || null,
+        id: Number(item.id), title: item.name || item.original_name || "",
+        original_title: item.original_name || item.name || "",
+        release_date: item.first_air_date || "",
+        original_language: item.original_language || "",
+        origin_country: item.origin_country || [],
+        genre_ids: (item.genres || []).map(genre => Number(genre.id)),
+        vote_average: Number(item.vote_average || 0),
+        vote_count: Number(item.vote_count || 0),
+        popularity: Number(item.popularity || 0)
+      });
+      unmatched.delete(entry.key);
+      return;
+    }
     const data = await tmdbSearch(media, entry, 1, true);
     const dateField = media === "movie" ? "release_date" : "first_air_date";
     const titleFields = media === "movie" ? ["title", "original_title"] : ["name", "original_name"];
@@ -198,7 +230,7 @@ for (const media of ["tv", "movie"]) {
   });
   const payload = {
     source: "SeriesYonkis sitemap mapped to TMDB",
-    mappingVersion: 6,
+    mappingVersion: 7,
     generatedAt: new Date().toISOString(),
     media,
     snapshotCount: snapshot.entries.length,
