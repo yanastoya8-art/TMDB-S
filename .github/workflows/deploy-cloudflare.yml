@@ -277,6 +277,37 @@ jobs:
           }
           console.log("PASS global scan and selected markets:", international.ms + "ms", international.body.countriesScanned.join(","));
 
+          const newestParams = new URLSearchParams({
+            sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2026",
+            minRating: "6", minRuntime: "20", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", page: "1"
+          });
+          const newestPage1 = await getComplete("/api/eclipse/tv", newestParams, "Newest-first TV page 1");
+          const newestDates1 = newestPage1.body.results.map(x => String(x.first_air_date || ""));
+          if (!newestDates1.length || newestDates1.some((date, index) =>
+              !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || (index > 0 && date > newestDates1[index - 1]))) {
+            throw new Error("Newest-first TV page 1 is empty, contains invalid dates, or is not descending: " + JSON.stringify(newestDates1));
+          }
+          console.log("PASS newest-first TV page 1:", newestPage1.ms + "ms", newestDates1[0], "to", newestDates1.at(-1));
+          const newestSeen = new Set(newestPage1.body.results.map(x => String(x.id)));
+          let newestPreviousDate = newestDates1.at(-1);
+          for (const page of [2, 3]) {
+            const pageParams = new URLSearchParams(newestParams);
+            pageParams.set("page", String(page));
+            const newest = await getComplete("/api/eclipse/tv", pageParams, "Newest-first TV page " + page);
+            const dates = newest.body.results.map(x => String(x.first_air_date || ""));
+            if (!dates.length || dates.some((date, index) =>
+                !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) ||
+                (index > 0 && date > dates[index - 1]) || date > newestPreviousDate)) {
+              throw new Error("Newest-first TV page " + page + " violated global descending date order: " + JSON.stringify(dates));
+            }
+            const duplicates = newest.body.results.filter(x => newestSeen.has(String(x.id))).map(x => x.id);
+            if (duplicates.length) throw new Error("Newest-first TV page " + page + " repeated IDs: " + duplicates.join(","));
+            for (const item of newest.body.results) newestSeen.add(String(item.id));
+            newestPreviousDate = dates.at(-1);
+            console.log("PASS newest-first TV page " + page + ":", newest.ms + "ms", dates[0], "to", dates.at(-1), "no duplicates");
+          }
+
           const ratingParams = new URLSearchParams(common);
           ratingParams.set("sort_by", "vote_average.desc");
           const ratingSorted = await getComplete("/api/eclipse/tv", ratingParams, "Rating-sorted TV page 1");
