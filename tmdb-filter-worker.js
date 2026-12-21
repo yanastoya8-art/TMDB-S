@@ -696,14 +696,21 @@ export default {
           sourceUrl:"https://www.languagereactor.com/c/es/st/t_st_br_seriesSciFi_dubbed_es",
           country:"ES",dubLanguage:"es",
           counts:{
-            tv:{snapshot:Number(tv.snapshotCount||0),mapped:Number(tv.mappedCount||tv.entries?.length||0),unmatched:Number(tv.unmatchedCount||0),requestFailures:Number(tv.requestFailureCount||0)},
-            movie:{snapshot:Number(movie.snapshotCount||0),mapped:Number(movie.mappedCount||movie.entries?.length||0),unmatched:Number(movie.unmatchedCount||0),requestFailures:Number(movie.requestFailureCount||0)}
+            tv:{snapshot:Number(tv.snapshotCount||0),mapped:Number(tv.mappedCount||tv.entries?.length||0),unmatched:Number(tv.unmatchedCount||0),requestFailures:Number(tv.requestFailureCount||0),
+              mappingMethodCounts:tv.mappingMethodCounts||{}},
+            movie:{snapshot:Number(movie.snapshotCount||0),mapped:Number(movie.mappedCount||movie.entries?.length||0),unmatched:Number(movie.unmatchedCount||0),requestFailures:Number(movie.requestFailureCount||0),
+              mappingMethodCounts:movie.mappingMethodCounts||{}}
           },
           knownMatches:{
             darkTv:find(tv.entries||[],"Dark"),
             squidGameTv:find(tv.entries||[],"Squid Game"),
+            myDemonTv:find(tv.entries||[],"My Demon"),
+            theGloryTv:find(tv.entries||[],"The Glory"),
+            thePlaylistTv:find(tv.entries||[],"The Playlist"),
+            kohrraTv:find(tv.entries||[],"Kohrra"),
             parasiteMovie:find(movie.entries||[],"Parasite"),
-            allQuietMovie:find(movie.entries||[],"All Quiet on the Western Front")
+            allQuietMovie:find(movie.entries||[],"All Quiet on the Western Front"),
+            firstTheyKilledMyFatherMovie:find(movie.entries||[],"First They Killed My Father")
           },
           samples:{
             tv:(tv.entries||[]).slice(0,8).map(item=>({id:item.id,title:item.sourceTitle,language:item.original_language,year:item.year})),
