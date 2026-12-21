@@ -6,44 +6,39 @@ const headers = {
 };
 const response = await fetch(target, { headers, redirect: "follow", signal: AbortSignal.timeout(30000) });
 const html = await response.text();
-console.log("PAGE", JSON.stringify({ status: response.status, url: response.url, bytes: html.length, type: response.headers.get("content-type") }));
-const titleStart = html.toLowerCase().indexOf("<title");
-const titleOpenEnd = titleStart >= 0 ? html.indexOf(">", titleStart) : -1;
-const titleEnd = titleOpenEnd >= 0 ? html.toLowerCase().indexOf("</title>", titleOpenEnd) : -1;
-console.log("TITLE", titleEnd > titleOpenEnd ? html.slice(titleOpenEnd + 1, titleEnd).replace(/\s+/g, " ").slice(0, 300) : "none");
-const scriptTags = [...html.matchAll(/<script\b[^>]*>/gi)].map(match => match[0]);
-console.log("SCRIPTS", scriptTags.length);
-for (const tag of scriptTags) {
-  const match = tag.match(/\bsrc=["']([^"']+)["']/i);
-  if (match) continue;
+console.log("PAGE", JSON.stringify({ status: response.status, url: response.url, bytes: html.length }));
+const mainUrl = [...html.matchAll(/<script\b[^>]*src=["']([^"']+)["'][^>]*>/gi)]
+  .map(match => new URL(match[1], response.url).toString())
+  .find(url => new URL(url).origin === new URL(response.url).origin);
+if (!mainUrl) throw new Error("Language Reactor main bundle not found");
+const mainResponse = await fetch(mainUrl, { headers, signal: AbortSignal.timeout(30000) });
+const main = await mainResponse.text();
+console.log("MAIN", JSON.stringify({ status: mainResponse.status, url: mainUrl, bytes: main.length }));
+const chunkNames = [...new Set([...main.matchAll(/["']((?:assets\/)?[^"' ]+\.js)["']/g)]
+  .map(match => match[1]).filter(name => /(?:Media|Catalogue|Netflix|Home|Page|Video|Search|Filter)/i.test(name)))];
+console.log("CHUNKS", chunkNames.slice(0, 100));
+const needles = ["t_st_br_seriesSciFi_dubbed_es", "dubbed", "netflix", "catalog", "audio", "Netflix", "getMedia", "mediaCatalogue", "MediaCatalogue", "searchMedia"];
+for (const [label, source] of [["MAIN", main]]) {
+  for (const needle of needles) {
+    const at = source.indexOf(needle);
+    if (at >= 0) console.log("MATCH", label, needle, source.slice(Math.max(0, at - 240), Math.min(source.length, at + 620)).replace(/\s+/g, " ").slice(0, 900));
+  }
 }
-const jsUrls = scriptTags.map(tag => tag.match(/\bsrc=["']([^"']+)["']/i)?.[1]).filter(Boolean)
-  .map(value => new URL(value, response.url).toString())
-  .filter(value => new URL(value).origin === new URL(response.url).origin);
-console.log("JS_URLS", jsUrls.slice(0, 25));
-const needles = ["t_st_br_seriesSciFi_dubbed_es", "dubbed", "netflix", "catalog", "api.dioco", "initialState", "__NEXT_DATA__", "__NUXT__"];
-for (const needle of needles) {
-  const at = html.toLowerCase().indexOf(needle.toLowerCase());
-  if (at >= 0) console.log("HTML_MATCH", needle, html.slice(Math.max(0, at - 180), Math.min(html.length, at + 420)).replace(/\s+/g, " "));
-}
-const patterns = [/api\.dioco\.io/ig, /api-cdn\.dioco\.io/ig, /graphql/ig, /dubbed/ig, /catalog/ig, /t_st_br_seriesSciFi_dubbed_es/ig, /fetch\s*\(/g, /axios/ig];
-for (const url of jsUrls.slice(0, 16)) {
+const urls = chunkNames.slice(0, 80).map(name => new URL(name.startsWith("/") ? name : "/" + name, response.url).toString());
+const patterns = [/api\.dioco\.io/ig, /api-cdn\.dioco\.io/ig, /dubbed/ig, /catalog/ig, /Netflix/ig, /audio/ig, /request\.path/ig, /\.post\(/g, /\.get\(/g];
+for (const url of urls) {
   try {
-    const r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
     const text = await r.text();
     const found = [];
     for (const pattern of patterns) {
       pattern.lastIndex = 0;
-      const match = pattern.exec(text);
-      if (match) found.push({ pattern: String(pattern), sample: text.slice(Math.max(0, match.index - 120), Math.min(text.length, match.index + 300)).replace(/\s+/g, " ") });
+      let match, count = 0;
+      while ((match = pattern.exec(text)) && count < 2) {
+        found.push({ pattern: String(pattern), sample: text.slice(Math.max(0, match.index - 160), Math.min(text.length, match.index + 420)).replace(/\s+/g, " ").slice(0, 620) });
+        count++;
+      }
     }
-    if (found.length) console.log("BUNDLE", JSON.stringify({ url, status: r.status, bytes: text.length, found }).slice(0, 5000));
-  } catch (error) { console.log("BUNDLE_ERROR", url, String(error).slice(0, 200)); }
+    if (found.length) console.log("CHUNK", JSON.stringify({ url, status: r.status, bytes: text.length, found }).slice(0, 5000));
+  } catch (error) { console.log("CHUNK_ERROR", url, String(error).slice(0, 120)); }
 }
-console.log("HTML_MARKERS", JSON.stringify({
-  route: html.includes("t_st_br_seriesSciFi_dubbed_es"),
-  netflix: /netflix/i.test(html),
-  dubbed: /dubbed/i.test(html),
-  jsonLd: (html.match(/application\/ld\+json/gi) || []).length,
-  titleLinks: (html.match(/<a\b/gi) || []).length
-}));
