@@ -224,6 +224,44 @@ jobs:
           }
           console.log("PASS mapped Korean drama browse:", allOfUs.name, allOfUs.original_language);
 
+          // These two titles are present in Language Reactor's Spanish-dubbed
+          // catalogue but absent from the SeriesYonkis and DoramasFlix maps.
+          // Verify that the new source alone can carry foreign-language rows
+          // through the complete TV and movie browse paths.
+          const languageReactorTVParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2020", yearTo: "2020",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
+            genreInclude: "drama", page: "1"
+          });
+          const languageReactorTV = await getComplete("/api/eclipse/tv", languageReactorTVParams, "Language Reactor-only TV browse");
+          const hospitalPlaylist = languageReactorTV.body.results.find(x => String(x.id) === "96102");
+          if (!hospitalPlaylist || Number(languageReactorTV.body.languageReactorMatches || 0) < 1) {
+            throw new Error("Language Reactor-only TV title Hospital Playlist did not reach browse: " +
+              JSON.stringify({ids:languageReactorTV.body.results.map(x=>x.id),languageReactorMatches:languageReactorTV.body.languageReactorMatches}));
+          }
+          console.log("PASS Language Reactor-only TV browse:", hospitalPlaylist.name, hospitalPlaylist.original_language,
+            "matches=" + languageReactorTV.body.languageReactorMatches);
+
+          const languageReactorMovieParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
+            genreInclude: "thriller", page: "1"
+          });
+          const languageReactorMovie = await getComplete("/api/eclipse/movies", languageReactorMovieParams, "Language Reactor-only movie browse");
+          const forgotten = languageReactorMovie.body.results.find(x => String(x.id) === "488623");
+          if (!forgotten || Number(languageReactorMovie.body.languageReactorMatches || 0) < 1) {
+            throw new Error("Language Reactor-only movie title Forgotten did not reach browse: " +
+              JSON.stringify({ids:languageReactorMovie.body.results.map(x=>x.id),languageReactorMatches:languageReactorMovie.body.languageReactorMatches}));
+          }
+          console.log("PASS Language Reactor-only movie browse:", forgotten.title || forgotten.name,
+            forgotten.original_language, "matches=" + languageReactorMovie.body.languageReactorMatches);
+
           // Regression: the combined Fantasy + Science Fiction selection must
           // retain SeriesYonkis-mapped foreign-language shows across logical
           // pages, not only when the test narrows the year to one known title.
