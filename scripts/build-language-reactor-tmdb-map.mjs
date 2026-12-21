@@ -12,7 +12,7 @@ const MANUAL_TMDB_ID_OVERRIDES = {
   // original_language field is wrong or its find/search endpoints omit them.
   // Every override still validates exact TMDB title/year and IMDb ID when set.
   "tv:tt11564258": { id: 210195, originalLanguage: "sv" },  // The Playlist
-  "tv:tt10075318": { id: 96348, originalLanguage: "tr" },    // The Gift / Atiye
+  "tv:tt10075318": { id: 96348, originalLanguage: "tr", aliases: ["Atiye"] },    // The Gift / Atiye
   "tv:tt8726102": { id: 206903, originalLanguage: "th" },    // Thai Cave Rescue
   "movie:tt4882376": { id: 433247, originalLanguage: "km" }, // First They Killed My Father
   "movie:tt27654431": { id: 1337997, originalLanguage: "hi" }, // Anuja
@@ -239,7 +239,8 @@ for (const media of ["tv", "movie"]) {
       if (manualOverride) {
         const details = await tmdbDetails(media, manualOverride.id);
         const names = media === "tv" ? [details.name, details.original_name] : [details.title, details.original_title];
-        const exactTitle = names.some(name => normalizeTitle(name) === normalizeTitle(entry.title));
+        const overrideTitles = [entry.title, ...(manualOverride.aliases || [])].map(normalizeTitle);
+        const exactTitle = names.some(name => overrideTitles.includes(normalizeTitle(name)));
         const date = String((media === "tv" ? details.first_air_date : details.release_date) || "").slice(0, 4);
         const year = Number(date) || null;
         const detailLanguage = normalizeLanguage(details.original_language);
