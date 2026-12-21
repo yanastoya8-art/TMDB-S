@@ -11,14 +11,13 @@ on:
       - "scripts/build-seriesyonkis-tmdb-map.mjs"
       - "tmdb-filter-worker.js"
       - "wrangler-filter.toml"
-      - ".github/workflows/refresh-seriesyonkis.yml"
 
 permissions:
   contents: write
 
 concurrency:
   group: seriesyonkis-snapshot-refresh
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   refresh:
