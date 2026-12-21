@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v88-native-language-or-filter";
+const CACHE_VERSION = "catalogue-v89-interleaved-seriesyonkis-date-cursor";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -559,7 +559,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       ?(initialSortDirection===-1?String(year)+"-12-31":String(year)+"-01-01")
       :null
     }))),
-    ...(useSeriesYonkisSource?[{source:"seriesyonkis",country:"",year:null,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:null}]:[])
+    ...(useSeriesYonkisSource?[{source:"seriesyonkis",country:"",year:null,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:initialSortField===dateSortField?(initialSortDirection===-1?String(yearTo??currentYear)+"-12-31":String(yearFrom)+"-01-01"):null}]:[])
   ];
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
