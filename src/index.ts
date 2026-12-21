@@ -121,6 +121,32 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
       }
       const data=await response.json() as any;
       if(data?.error) throw new Error(String(data.error));
+      const totalPages=Number(data?.total_pages);
+      const returnedPage=Number(data?.page);
+      const rows=Array.isArray(data?.results)?data.results:null;
+      const expectedPage=Number.isFinite(totalPages)&&totalPages>=1?Math.min(page,totalPages):NaN;
+      const malformedRows=rows?rows.flatMap((item:any,index:number)=>{
+        const id=Number(item?.id);
+        const title=media==="movie"?item?.title:item?.name;
+        const date=media==="movie"?item?.release_date:item?.first_air_date;
+        const issues:string[]=[];
+        if(!item||typeof item!=="object"||Array.isArray(item)) issues.push("not an object");
+        if(!Number.isSafeInteger(id)||id<=0) issues.push("invalid id");
+        if(typeof title!=="string"||!title.trim()) issues.push("missing "+(media==="movie"?"title":"name"));
+        if(typeof item?.original_language!=="string"||!item.original_language.trim()) issues.push("missing original_language");
+        if(!Array.isArray(item?.genre_ids)||item.genre_ids.some((value:any)=>!Number.isSafeInteger(Number(value))||Number(value)<=0)) issues.push("invalid genre_ids");
+        if(!Number.isFinite(Number(item?.popularity))||Number(item.popularity)<0) issues.push("invalid popularity");
+        if(!Number.isFinite(Number(item?.vote_average))||Number(item.vote_average)<0||Number(item.vote_average)>10) issues.push("invalid vote_average");
+        if(!Number.isSafeInteger(Number(item?.vote_count))||Number(item.vote_count)<0) issues.push("invalid vote_count");
+        if(typeof date!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) issues.push("invalid "+(media==="movie"?"release_date":"first_air_date"));
+        return issues.length?[{index,id:Number.isFinite(id)?id:null,issues}]:[];
+      }):[{index:-1,id:null,issues:["results is not an array"]}];
+      if(!Number.isFinite(totalPages)||totalPages<1||!Number.isSafeInteger(returnedPage)||
+         returnedPage!==expectedPage||!rows||rows.length>20||malformedRows.length){
+        throw new Error("Mapped browse page failed response-contract validation; retrying the same page. "+
+          JSON.stringify({requestedPage:page,returnedPage,totalPages,resultCount:rows?.length??null,
+            malformedRows:malformedRows.slice(0,8)}).slice(0,900));
+      }
       return {pages:[data]};
     }catch(error){
       lastError=error instanceof Error?error:new Error(String(error));
