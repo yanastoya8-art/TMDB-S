@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v86-single-date-stream";
+const CACHE_VERSION = "catalogue-v87-origin-country-or-filter";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -542,18 +542,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
   )].sort((a,b)=>(b as number)-(a as number));
   const useSeriesYonkisSource=!upcoming&&languageInclude.includes("es")&&!languageExclude.includes("es");
-  // TMDB's with_origin_country accepts exactly one country code. A single
-  // unscoped stream followed by local country filtering can spend hundreds of
-  // pages on high-rated titles from unselected markets before finding enough
-  // eligible results. Keep one independently paginated stream per selected
-  // market, then merge and globally sort the verified results.
-  // Date sorts need only one globally ordered stream: the filter worker applies
-  // countryInclude to each title locally, avoiding eight redundant country
-  // streams that otherwise each scan hundreds of recent titles before their
-  // boundaries fall behind the global page cutoff. Popularity/rating sorts
-  // retain per-country streams because an unscoped stream can be dominated by
-  // unselected markets.
-  const scanCountries:string[]=media==="tv"&&countryInclude.length&&initialSortField!==dateSortField?countryInclude:[""];
+  // TMDB Discover accepts pipe-separated origin-country codes as OR filters.
+  // Use one stream for the complete selected market set instead of eight
+  // separately paginated streams; this preserves the selected-country boundary
+  // while avoiding duplicate scans and slow global-page completion.
+  const scanCountries:string[]=media==="tv"&&countryInclude.length?[countryInclude.join("|")]:[""];
   const cursors=seed?.cursors || [
     ...scanYears.flatMap(year=>scanCountries.map(country=>({
     country,year,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
