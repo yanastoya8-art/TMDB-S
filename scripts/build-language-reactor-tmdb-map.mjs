@@ -75,6 +75,15 @@ async function tmdb(path, params = {}) {
   }
   throw lastError || new Error("TMDB request failed");
 }
+const preflightSearch = await tmdb("/search/tv", { query: "Dark", first_air_date_year: 2017, language: "en-US", include_adult: "false", page: 1 });
+const preflightDark = (preflightSearch.results || []).find(item => Number(item.id) === 70523);
+if (!preflightDark) throw new Error("TMDB title-search preflight could not find Dark (TMDB TV 70523).");
+const preflightExternalIds = await tmdb("/tv/70523/external_ids");
+if (String(preflightExternalIds.imdb_id || "") !== "tt5753856") {
+  throw new Error("TMDB external-ID preflight did not return the expected IMDb ID for Dark: " + JSON.stringify(preflightExternalIds));
+}
+console.log("TMDB_SEARCH_AND_EXTERNAL_IDS_PREFLIGHT", JSON.stringify({ tmdbId: preflightDark.id, imdbId: preflightExternalIds.imdb_id }));
+
 async function searchTitles(media, entry, query, withYear = true) {
   const params = { query, language: "en-US", include_adult: "false", page: 1 };
   if (withYear && entry.year) params[media === "movie" ? "year" : "first_air_date_year"] = entry.year;
