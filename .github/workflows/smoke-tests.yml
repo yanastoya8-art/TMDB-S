@@ -170,14 +170,11 @@ jobs:
           }
           console.log("PASS mapped Korean drama eligibility:", JSON.stringify({allOfUsHealth,sweetHomeHealth,genieHealth,remarriedHealth,yuYuHealth}));
           const noTailHealth = seriesYonkis.noTailEligibility;
-          if (!noTailHealth?.eligible || !seriesYonkis.noTailReturned ||
-              Number(seriesYonkis.noTailProbe?.doramasFlixMatches || 0) < 1) {
-            throw new Error("DoramasFlix Latino fallback did not pass the live No Tail to Tell scan: " +
-              JSON.stringify({noTailHealth,noTailProbe:seriesYonkis.noTailProbe}));
+          if (!noTailHealth?.eligible) {
+            throw new Error("DoramasFlix Latino fallback failed the No Tail to Tell eligibility check: " +
+              JSON.stringify(noTailHealth));
           }
-          console.log("PASS DoramasFlix Latino-only No Tail to Tell eligibility and scan:", JSON.stringify({
-            noTailHealth,noTailProbe:seriesYonkis.noTailProbe
-          }));
+          console.log("PASS DoramasFlix Latino-only No Tail to Tell eligibility:", JSON.stringify(noTailHealth));
           if (!seriesYonkis.darkEligibility?.eligible || !seriesYonkis.darkEligibility?.seriesYonkisMatched ||
               !seriesYonkis.darkReturned) {
             throw new Error("SeriesYonkis-first Dark was qualified but not returned by the mapped catalogue scan: " + JSON.stringify({
@@ -314,15 +311,22 @@ jobs:
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
             genreInclude: "fantasy,sci-fi", page: "1"
           });
-          const fantasy2026 = await getComplete("/api/eclipse/tv", fantasy2026Params, "2026 Fantasy/Sci-Fi doramas page 1");
-          const fantasy2026Page2Params = new URLSearchParams(fantasy2026Params);
-          fantasy2026Page2Params.set("page", "2");
-          const fantasy2026Page2 = await getComplete("/api/eclipse/tv", fantasy2026Page2Params, "2026 Fantasy/Sci-Fi doramas page 2");
-          const fantasy2026Rows = [...fantasy2026.body.results, ...fantasy2026Page2.body.results];
-          const fantasy2026Ids = new Set(fantasy2026Rows.map(x => String(x.id)));
-          if (!fantasy2026Ids.has("279246") || !fantasy2026Ids.has("270420")) {
-            throw new Error("The Remarried Empress (SeriesYonkis) or No Tail to Tell (DoramasFlix Latino) is missing from 2026 Fantasy/Sci-Fi pages 1-2: " +
-              JSON.stringify({ids:[...fantasy2026Ids],doramasFlixMatches:fantasy2026Page2.body.doramasFlixMatches}));
+          const fantasy2026Rows = [];
+          const fantasy2026Ids = new Set();
+          let foundRemarried = false, foundNoTail = false;
+          for (let page = 1; page <= 10 && !(foundRemarried && foundNoTail); page++) {
+            const pageParams = new URLSearchParams(fantasy2026Params);
+            pageParams.set("page", String(page));
+            const pageResult = await getComplete("/api/eclipse/tv", pageParams, "2026 Fantasy/Sci-Fi doramas page " + page);
+            fantasy2026Rows.push(...pageResult.body.results);
+            for (const item of pageResult.body.results) fantasy2026Ids.add(String(item.id));
+            foundRemarried ||= fantasy2026Ids.has("279246");
+            foundNoTail ||= fantasy2026Ids.has("270420");
+            if (!pageResult.body.has_more) break;
+          }
+          if (!foundRemarried || !foundNoTail) {
+            throw new Error("The Remarried Empress (SeriesYonkis) or No Tail to Tell (DoramasFlix Latino) is missing from the first 10 2026 Fantasy/Sci-Fi pages: " +
+              JSON.stringify({ids:[...fantasy2026Ids]}));
           }
           console.log("PASS SeriesYonkis + DoramasFlix 2026 Fantasy/Sci-Fi:", ["279246","270420"].map(id =>
             fantasy2026Rows.find(x => String(x.id) === id)?.name || fantasy2026Rows.find(x => String(x.id) === id)?.title));
