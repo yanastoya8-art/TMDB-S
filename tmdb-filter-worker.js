@@ -502,7 +502,8 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const countryAllowed=media!=="tv"||!!ignoreLanguage||!preferredCountries.length||originInPreferredCountry||spanishAudio;
     const ratingEntries=preferredCertificationEntries(media,details,certCountry);
     const ageAllowed=passesCertificationFloor(ratingEntries,minAgeRating,maxAgeRating,hideAllAges);
-    const isOfficial=tmdbOfficial||seriesYonkisMatched, anime=isAnime(item,details,media);
+    // Either trusted catalogue is valid source evidence: SeriesYonkis identity mapping or DoramasFlix's separate Castellano/Latino dubbed-only paths.
+    const isOfficial=tmdbOfficial||seriesYonkisMatched||doramasFlixMatched, anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
     if(!otherwiseEligible) return {id:String(item.id),eligible:false,seriesYonkisChecked,seriesYonkisMatched,doramasFlixMatched};
     // Runtime fallback is the most expensive metadata check. Fetch a main-season
