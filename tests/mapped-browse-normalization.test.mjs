@@ -189,3 +189,33 @@ test("translates DoramasFlix fantasy slug to TMDB TV Fantasy genre", () => {
     doramasflixMapped: true, genreSlugs: ["fantasia"]
   }), [10765]);
 });
+
+test("preserves Language Reactor Spanish-dub provenance on normalized browse rows", () => {
+  const result = normalizeMappedBrowseResult({
+    id: 93405,
+    title: "Squid Game",
+    original_title: "Squid Game",
+    release_date: "2021-09-17",
+    original_language: "ko",
+    origin_country: ["KR"],
+    genre_ids: [18, 10765],
+    languageReactorMapped: true
+  }, {
+    id: 93405,
+    name: "Squid Game",
+    original_name: "Ojingeo Geim",
+    first_air_date: "2021-09-17",
+    original_language: "ko",
+    origin_country: ["KR"],
+    genres: [{ id: 18 }, { id: 10765 }],
+    popularity: 123,
+    vote_average: 8
+  }, "tv");
+
+  assert.equal(result.media_type, "tv");
+  assert.equal(result.id, 93405);
+  assert.equal(result.languageReactorMapped, true);
+  assert.equal(result.original_language, "ko");
+  assert.deepEqual(result.genre_ids, [18, 10765]);
+  assert.equal("seasons" in result, false);
+});
