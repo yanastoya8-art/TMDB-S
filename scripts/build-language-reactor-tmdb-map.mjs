@@ -92,6 +92,33 @@ async function tmdbSearch(media, query, year) {
   }
   throw lastError || new Error("TMDB title search failed for " + query);
 }
+async function tmdbDetails(media, id) {
+  await pace();
+  const url = new URL(TMDB_PROXY_URL + "/tmdb/" + media + "/" + encodeURIComponent(id));
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
+      const body = await response.text();
+      if (response.status === 429 || response.status >= 500) {
+        const error = new Error("TMDB details HTTP " + response.status + ": " + body.slice(0, 300));
+        error.retryable = true;
+        throw error;
+      }
+      if (!response.ok) {
+        const error = new Error("TMDB details HTTP " + response.status + ": " + body.slice(0, 300));
+        error.permanent = true;
+        throw error;
+      }
+      return JSON.parse(body);
+    } catch (error) {
+      lastError = error;
+      if (error?.permanent) throw error;
+      if (attempt < 4) await sleep(error?.retryable ? Math.min(15000, 1000 * (2 ** attempt)) : 500 * (attempt + 1));
+    }
+  }
+  throw lastError || new Error("TMDB detail lookup failed for " + id);
+}
 async function tmdbExternalIds(media, id) {
   await pace();
   const url = new URL(TMDB_PROXY_URL + "/tmdb/" + media + "/" + encodeURIComponent(id) + "/external_ids");
@@ -127,33 +154,41 @@ async function findByExactTitle(media, entry) {
     const broadResults = entry.year ? await tmdbSearch(media, query, null) : [];
     const results = [...new Map([...yearResults, ...broadResults].map(item => [String(item.id), item])).values()];
     for (const item of results) {
-      const language = normalizeLanguage(item.original_language);
       const date = String((media === "tv" ? item.first_air_date : item.release_date) || "").slice(0, 4);
       const year = Number(date) || null;
       const names = media === "tv"
         ? [item.name, item.original_name]
         : [item.title, item.original_title];
       const exactTitle = names.some(name => sourceTitles.includes(normalizeTitle(name)));
-      // Language Reactor's scraped original-language tag is not authoritative:
-      // several Netflix rows carry the page/UI language instead of the title's
-      // actual production language. Require an exact title and close year, then
-      // trust TMDB's canonical language while excluding native English/Spanish.
-      if (!exactTitle || !language || ["en", "es"].includes(language) ||
-          (entry.year && year && Math.abs(year - entry.year) > 1)) continue;
+      if (!exactTitle || (entry.year && (!year || Math.abs(year - entry.year) > 1))) continue;
       candidates.set(String(item.id), item);
     }
   }
+  const detailedCandidates = [];
+  for (const candidate of candidates.values()) {
+    const details = await tmdbDetails(media, candidate.id);
+    const language = normalizeLanguage(details.original_language);
+    const date = String((media === "tv" ? details.first_air_date : details.release_date) || "").slice(0, 4);
+    const year = Number(date) || null;
+    const names = media === "tv"
+      ? [details.name, details.original_name]
+      : [details.title, details.original_title];
+    const exactTitle = names.some(name => sourceTitles.includes(normalizeTitle(name)));
+    if (!exactTitle || !language || ["en", "es"].includes(language) ||
+        (entry.year && (!year || Math.abs(year - entry.year) > 1))) continue;
+    detailedCandidates.push({ details, language });
+  }
   const sourceLanguage = normalizeLanguage(entry.original_language);
-  const preferred = [...candidates.values()].filter(item => normalizeLanguage(item.original_language) === sourceLanguage);
-  const pool = preferred.length ? preferred : [...candidates.values()];
+  const preferred = detailedCandidates.filter(candidate => candidate.language === sourceLanguage);
+  const pool = preferred.length ? preferred : detailedCandidates;
   if (pool.length !== 1) return null;
-  const item = pool[0];
+  const item = pool[0].details;
   const external = await tmdbExternalIds(media, item.id);
   const returnedImdb = String(external.imdb_id || "").toLowerCase();
   const sourceImdb = String(entry.imdbId || "").toLowerCase();
   const mappingMethod = returnedImdb === sourceImdb
     ? "title+imdb-confirmed"
-    : returnedImdb ? "exact-title-year-language-imdb-conflict" : "exact-title-year-language";
+    : returnedImdb ? "exact-title-year-tmdb-language-imdb-conflict" : "exact-title-year-tmdb-language";
   return { item, mappingMethod };
 }
 async function mapLimit(items, limit, callback) {
@@ -218,8 +253,8 @@ for (const media of ["tv", "movie"]) {
         original_title: media === "tv" ? (item.original_name || item.name || entry.title) : (item.original_title || item.title || entry.title),
         release_date: date,
         original_language: item.original_language || entry.original_language,
-        origin_country: item.origin_country || [],
-        genre_ids: Array.isArray(item.genre_ids) ? item.genre_ids : [],
+        origin_country: item.origin_country || (Array.isArray(item.production_countries) ? item.production_countries.map(country => country.iso_3166_1).filter(Boolean) : []),
+        genre_ids: Array.isArray(item.genre_ids) ? item.genre_ids : (Array.isArray(item.genres) ? item.genres.map(genre => Number(genre.id)).filter(Number.isFinite) : []),
         vote_average: Number(item.vote_average || 0),
         vote_count: Number(item.vote_count || 0),
         popularity: Number(item.popularity || 0),
@@ -242,8 +277,8 @@ for (const media of ["tv", "movie"]) {
     return counts;
   }, {});
   const payload = {
-    source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB canonical language",
-    mappingVersion: 4,
+    source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB detail-language verification",
+    mappingVersion: 5,
     mappingMethodCounts,
     generatedAt: new Date().toISOString(),
     country: "ES",
