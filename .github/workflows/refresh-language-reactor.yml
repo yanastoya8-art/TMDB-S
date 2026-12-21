@@ -1,0 +1,47 @@
+name: Refresh Language Reactor Spanish dub catalogue
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/update-language-reactor-catalogue.mjs"
+      - "scripts/build-language-reactor-tmdb-map.mjs"
+      - ".github/workflows/refresh-language-reactor.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: language-reactor-spanish-dub-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Fetch all Spanish-dubbed Netflix TV and movie titles from Language Reactor
+        run: node scripts/update-language-reactor-catalogue.mjs
+      - name: Map foreign-language Netflix titles to TMDB by IMDb ID
+        env:
+          TMDB_API_KEY: \${{ secrets.TMDB_API_KEY }}
+        run: node scripts/build-language-reactor-tmdb-map.mjs
+      - name: Commit refreshed Language Reactor catalogues and mappings
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/language-reactor/catalogue-tv.json public/language-reactor/catalogue-movie.json public/language-reactor/tmdb-map-tv.json public/language-reactor/tmdb-map-movie.json
+          if git diff --cached --quiet; then
+            echo "Language Reactor catalogues are unchanged."
+            exit 0
+          fi
+          git commit -m "Refresh Language Reactor Spanish dub catalogues"
+          git pull --rebase origin main
+          git push
