@@ -1,28 +1,30 @@
-import { chromium } from "playwright";
-
-const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-const page = await browser.newPage({ locale: "es-ES", timezoneId: "Europe/Madrid" });
-const interesting = new Set();
-page.on("request", request => {
-  if (/dioco|mediaDocs|playlist|catalog/i.test(request.url())) {
-    interesting.add(JSON.stringify({ kind: "request", method: request.method(), url: request.url(), postData: request.postData()?.slice(0, 4000) || null }));
-  }
-});
-page.on("response", async response => {
-  if (/dioco|mediaDocs|playlist|catalog/i.test(response.url())) {
-    let body = "";
-    try { body = (await response.text()).slice(0, 12000); } catch {}
-    interesting.add(JSON.stringify({ kind: "response", status: response.status(), url: response.url(), body }));
-  }
-});
-try {
-  const response = await page.goto("https://www.languagereactor.com/c/es/st/t_st_br_seriesSciFi_dubbed_es", { waitUntil: "domcontentloaded", timeout: 60000 });
-  console.log("NAV", JSON.stringify({ status: response?.status(), url: page.url() }));
-  await page.waitForTimeout(18000);
-  console.log("PAGE_TEXT", (await page.locator("body").innerText().catch(() => "")).slice(0, 5000));
-  console.log("NETWORK_BEGIN");
-  for (const entry of interesting) console.log("NETWORK", entry);
-  console.log("NETWORK_END");
-} finally {
-  await browser.close();
+const headers = {
+  "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+  accept: "application/json",
+  origin: "https://www.languagereactor.com",
+  referer: "https://www.languagereactor.com/c/es/st/t_st_br_seriesSciFi_dubbed_es",
+  "content-type": "application/json"
+};
+const common = {
+  userEmail: null, diocoToken: null, translationLang_G: "es",
+  freq95: { min: 0, max: 100000 }, lang_G: "es",
+  filters: { mediaTab: "TAB_NETFLIX", searchText: "", genres: [], country: null, sortBy: "default", type: "any", includeASR: "NO", decade: null, length: null, region: null },
+  pinnedDiocoPlaylistIds: []
+};
+async function post(path, payload) {
+  const response = await fetch("https://api-cdn.dioco.io" + path, { method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(30000) });
+  const text = await response.text();
+  let json = null; try { json = JSON.parse(text); } catch {}
+  return { status: response.status, json, text };
+}
+const playlists = await post("/base_media_getMediaPlaylists_5", { ...common, selectedDiocoPlaylistId: "t_st_br_seriesSciFi_dubbed_es" });
+console.log("PLAYLISTS", JSON.stringify({ status: playlists.status, statusText: playlists.json?.status, error: playlists.json?.error, playlistIds: playlists.json?.data?.playlists?.map(x => x.diocoPlaylistId), roots: playlists.json?.data?.exploreIndex?.map(x => ({ key: x.key, learners: x.learners?.channelCount, general: x.general?.channelCount, categories: x.categories?.map(c => ({ key: c.key, general: c.general?.channelCount })) })) }).slice(0, 10000));
+const ids = ["t_st_br_seriesSciFi_dubbed_es", "t_st_br_series_dubbed_es", "t_st_br_films_dubbed_es", "t_st_br_seriesCrime_dubbed_es", "t_st_br_filmCrime_dubbed_es"];
+for (const id of ids) {
+  const result = await post("/base_media_getMediaDocs_6", {
+    ...common, selectedDiocoPlaylistId: id, topic: null, diocoPlaylistId: id,
+    forceIncludeDiocoDocId: null, offset: 0, limit: 100
+  });
+  const docs = result.json?.data?.docs_metadata || [];
+  console.log("DOCS", JSON.stringify({ id, status: result.status, responseStatus: result.json?.status, error: result.json?.error, keys: Object.keys(result.json?.data || {}), count: docs.length, first: docs.slice(0, 5).map(d => ({ name: d.diocoDocName, id: d.info?.movieId, type: d.info?.type, originalLanguage: d.info?.original_lang_G, year: d.publishDate?.year, docId: d.diocoDocId })), raw: docs.length ? undefined : result.text.slice(0, 1000) }));
 }
