@@ -261,7 +261,8 @@ jobs:
             if (!pageResult.body.has_more) break;
           }
           if (!myDemon) {
-            throw new Error("Language Reactor My Demon was missing from the first 10 full-genre pages.");
+            throw new Error("Language Reactor My Demon was missing from the first 10 full-genre pages: " +
+              JSON.stringify(seriesYonkis.myDemonDiagnostics));
           }
           console.log("PASS Language Reactor My Demon Fantasy browse:", myDemon.name, myDemon.original_language,
             "genres=" + JSON.stringify(myDemon.genre_ids), "matches=" + myDemonMatches);
