@@ -82,8 +82,16 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
           continue;
         }
         const data=await response.json() as any;
-        const part=Array.isArray(data.pages)?data.pages[0]:undefined;
-        if(!part) throw new Error("Filter worker returned no page result for TMDB page "+page);
+        const part=Array.isArray(data?.pages)?data.pages[0]:undefined;
+        if(!part || Number(part.page)!==page || !Array.isArray(part.results) ||
+           part.results.length>20 || !Number.isFinite(Number(part.total_pages)) ||
+           Number(part.total_pages)<1) {
+          throw new Error("Filter worker returned an invalid/incomplete result for TMDB page "+page+
+            ": "+JSON.stringify({pages:Array.isArray(data?.pages)?data.pages.length:0,
+              returnedPage:part?.page,totalPages:part?.total_pages,
+              results:Array.isArray(part?.results)?part.results.length:null,
+              error:data?.error||null}).slice(0,600));
+        }
         merged.set(page,part);
         completed=true;
       } catch(error) {
@@ -783,7 +791,11 @@ export default {
       return new Response(body,{headers:{...CORS,"Content-Type":"application/json","X-Cache":"MISS"}});
     } catch(error) {
       const message=error instanceof Error?error.message:"Unexpected proxy error";
-      return json({error:message},message.includes("TMDB scan shard")?503:502);
+      const scanFailure=/TMDB scan shard|SeriesYonkis mapped scan page|Filter worker returned/i.test(message);
+      return new Response(JSON.stringify({error:message,retryable:scanFailure,code:scanFailure?"SCAN_UPSTREAM_UNAVAILABLE":"PROXY_UPSTREAM_ERROR"}),{
+        status:scanFailure?503:502,
+        headers:{...CORS,"Content-Type":"application/json","Retry-After":scanFailure?"3":"2","Cache-Control":"no-store"}
+      });
     }
   }
 };
