@@ -30,7 +30,7 @@ function similarity(a, b) {
 let nextRequestAt = 0;
 async function tmdbSearch(media, entry, page = 1, useYear = true) {
   const wait = Math.max(0, nextRequestAt - Date.now());
-  nextRequestAt = Math.max(Date.now(), nextRequestAt) + 300;
+  nextRequestAt = Math.max(Date.now(), nextRequestAt) + 100;
   if (wait) await sleep(wait);
   const params = new URLSearchParams({ api_key: API_KEY, query: entry.normalized, language: "es-ES", include_adult: "false", page: String(page) });
   if (useYear && entry.year) params.set(media === "movie" ? "year" : "first_air_date_year", String(entry.year));
@@ -54,7 +54,7 @@ async function tmdbSearch(media, entry, page = 1, useYear = true) {
 }
 async function tmdbAlternativeTitles(media, id) {
   const wait = Math.max(0, nextRequestAt - Date.now());
-  nextRequestAt = Math.max(Date.now(), nextRequestAt) + 300;
+  nextRequestAt = Math.max(Date.now(), nextRequestAt) + 100;
   if (wait) await sleep(wait);
   const params = new URLSearchParams({ api_key: API_KEY });
   let lastError;
@@ -114,7 +114,7 @@ for (const media of ["tv", "movie"]) {
   const todo = currentEntries.filter(entry => !mapped.has(entry.key) &&
     (retryAllUnmatched || !unmatched.has(entry.key) || unmatched.get(entry.key)?.reason === "request-failed" || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
   console.log(media, "snapshot", snapshot.entries.length, "already mapped", mapped.size, "to map", todo.length);
-  const failed = await mapLimit(todo, 6, async entry => {
+  const failed = await mapLimit(todo, 10, async entry => {
     const data = await tmdbSearch(media, entry, 1, true);
     const dateField = media === "movie" ? "release_date" : "first_air_date";
     const titleFields = media === "movie" ? ["title", "original_title"] : ["name", "original_name"];
