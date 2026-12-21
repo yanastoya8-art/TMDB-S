@@ -8,10 +8,15 @@ if (!TMDB_PROXY_URL.startsWith("https://")) throw new Error("TMDB_PROXY_URL must
 const ROOT = resolve(process.cwd(), "public/language-reactor");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const MANUAL_TMDB_ID_OVERRIDES = {
-  // TMDB search and IMDb find omit this Netflix miniseries in some responses.
-  // Netflix identifies Swedish as its original audio; verify title/year and
-  // IMDb ID against TMDB, then correct the TMDB language tag for this one title.
-  "tv:tt11564258": { id: 210195, originalLanguage: "sv" }
+  // These Netflix titles have verified original-audio labels but TMDB's
+  // original_language field is wrong or its find/search endpoints omit them.
+  // Every override still validates exact TMDB title/year and IMDb ID when set.
+  "tv:tt11564258": { id: 210195, originalLanguage: "sv" },  // The Playlist
+  "movie:tt4882376": { id: 433247, originalLanguage: "km" }, // First They Killed My Father
+  "movie:tt27654431": { id: 1337997, originalLanguage: "hi" }, // Anuja
+  "movie:tt21432050": { id: 1023994, originalLanguage: "yo" }, // Aníkúlápó
+  "movie:tt15374214": { id: 1005774, originalLanguage: "yo" }, // Elesin Oba
+  "movie:tt31691318": { id: 1311550, originalLanguage: "yo" }  // House of Ga'a
 };
 
 let requestGate = Promise.resolve();
@@ -313,7 +318,7 @@ for (const media of ["tv", "movie"]) {
   }, {});
   const payload = {
     source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB detail-language verification",
-    mappingVersion: 7,
+    mappingVersion: 8,
     mappingMethodCounts,
     generatedAt: new Date().toISOString(),
     country: "ES",
