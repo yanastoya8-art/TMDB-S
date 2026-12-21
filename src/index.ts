@@ -644,6 +644,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   };
   const cursorCanBeatCutoff=(cursor:any,cutoff:string|number|undefined)=>{
     if(cursor.page>Math.min(cursor.totalPages,MAX_TMDB_PAGES_PER_YEAR)) return false;
+    // The SeriesYonkis map's cached sort values are only a scan-order hint,
+    // not a safe upper bound for current TMDB metadata. A stale popularity,
+    // rating, or date value must never make us declare the mapped source
+    // exhausted before all mapped candidates have been checked.
+    if(cursor.source==="seriesyonkis") return true;
     if(cutoff===undefined||cursor.boundary===null||cursor.boundary===undefined) return true;
     const comparison=compareSortValues(normalizeSortValue(cursor.boundary),cutoff);
     // The boundary is the least-favourable value on the last scanned page.
