@@ -169,6 +169,15 @@ jobs:
               JSON.stringify({genieHealth,remarriedHealth,yuYuHealth}));
           }
           console.log("PASS mapped Korean drama eligibility:", JSON.stringify({allOfUsHealth,sweetHomeHealth,genieHealth,remarriedHealth,yuYuHealth}));
+          const noTailHealth = seriesYonkis.noTailEligibility;
+          if (!noTailHealth?.eligible || !seriesYonkis.noTailReturned ||
+              Number(seriesYonkis.noTailProbe?.doramasFlixMatches || 0) < 1) {
+            throw new Error("DoramasFlix Latino fallback did not pass the live No Tail to Tell scan: " +
+              JSON.stringify({noTailHealth,noTailProbe:seriesYonkis.noTailProbe}));
+          }
+          console.log("PASS DoramasFlix Latino-only No Tail to Tell eligibility and scan:", JSON.stringify({
+            noTailHealth,noTailProbe:seriesYonkis.noTailProbe
+          }));
           if (!seriesYonkis.darkEligibility?.eligible || !seriesYonkis.darkEligibility?.seriesYonkisMatched ||
               !seriesYonkis.darkReturned) {
             throw new Error("SeriesYonkis-first Dark was qualified but not returned by the mapped catalogue scan: " + JSON.stringify({
