@@ -42,7 +42,7 @@ jobs:
           # A newly-created Worker may need a few seconds before Cloudflare
           # allows secret updates. Retry instead of failing the deployment.
           for attempt in 1 2 3 4 5; do
-            if printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY --config wrangler-filter.toml; then
+            if printf '%s' "$TMDB_API_KEY" | npx wrangler versions secret put TMDB_API_KEY --config wrangler-filter.toml; then
               break
             fi
             if [ "$attempt" -eq 5 ]; then exit 1; fi
@@ -84,7 +84,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           for attempt in 1 2 3 4 5; do
-            if printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY; then
+            if printf '%s' "$TMDB_API_KEY" | npx wrangler versions secret put TMDB_API_KEY; then
               break
             fi
             if [ "$attempt" -eq 5 ]; then exit 1; fi
