@@ -712,7 +712,11 @@ export default {
             kohrraTv:find(tv.entries||[],"Kohrra"),
             parasiteMovie:find(movie.entries||[],"Parasite"),
             allQuietMovie:find(movie.entries||[],"All Quiet on the Western Front"),
-            firstTheyKilledMyFatherMovie:find(movie.entries||[],"First They Killed My Father")
+            firstTheyKilledMyFatherMovie:find(movie.entries||[],"First They Killed My Father"),
+            anujaMovie:find(movie.entries||[],"Anuja"),
+            anikulapoMovie:find(movie.entries||[],"Aníkúlápó"),
+            elesinObaMovie:find(movie.entries||[],"Elesin Oba"),
+            houseOfGaaMovie:find(movie.entries||[],"House of Ga'a")
           },
           samples:{
             tv:(tv.entries||[]).slice(0,8).map(item=>({id:item.id,title:item.sourceTitle,language:item.original_language,year:item.year})),
