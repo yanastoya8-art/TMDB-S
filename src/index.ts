@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v87-origin-country-or-filter";
+const CACHE_VERSION = "catalogue-v88-native-language-or-filter";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -280,8 +280,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   appendList(p,"without_genres",genreExclude,"|");
   const languageInclude=upcoming?[]:csv(q.get("languageInclude") ?? "en,es").map(normalizeLanguage);
   const languageExclude=upcoming?[]:csv(q.get("languageExclude")).map(normalizeLanguage);
-  // TMDB discover accepts one original_language; multi-select and exclusion are
-  // applied to the returned page below so language remains independent of country.
+  // Use TMDB's pipe-separated OR filter for native languages; the SeriesYonkis
+  // mapped stream remains the separate fallback for non-native Spanish titles.
+  const nativeLanguages=uniq(languageInclude.filter(language=>!languageExclude.includes(language)));
+  if(nativeLanguages.length&&!upcoming) p.set("with_original_language",nativeLanguages.join("|"));
   const countryAliases:Record<string,string>={canada:"CA","united kingdom":"GB",uk:"GB",britain:"GB",australia:"AU",mexico:"MX",cuba:"CU",argentina:"AR",spain:"ES","united states":"US",usa:"US"};
   const countryInclude=csv(q.get("countryInclude")).map(x=>countryAliases[x.toLowerCase()]||x.toUpperCase());
   const countryExclude=csv(q.get("countryExclude")).map(x=>x.toUpperCase());
