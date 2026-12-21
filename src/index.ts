@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v89-interleaved-seriesyonkis-date-cursor";
+const CACHE_VERSION = "catalogue-v90-scan-debug";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -732,6 +732,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     partial:!pageScanComplete||(results.length<30&&hasMore),
     tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
+    ...(bool(q.get("debugScan"))?{scanDebug:cursors.map(c=>({source:c.source||"tmdb",country:c.country||"",year:c.year??null,page:c.page,offset:c.offset,totalPages:c.totalPages,boundary:c.boundary??null}))}:{}),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
