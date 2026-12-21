@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v84-bounded-country-batches";
+const CACHE_VERSION = "catalogue-v85-parallel-date-country-batches";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -527,7 +527,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // half a TMDB page per invocation; eight streams therefore process at most
   // 80 candidates (rather than 160) while preserving the offset in its cursor.
   const MAX_SCAN_SHARDS_PER_INVOCATION=8;
-  const MAX_CANDIDATES_PER_SHARD=10;
+  const MAX_CANDIDATES_PER_SHARD=20;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SINGLE_STREAM_WAVE_SIZE=1;
@@ -628,8 +628,15 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const cutoff=currentCutoff();
     let active=cursors.filter(c=>cursorCanBeatCutoff(c,cutoff));
     if(initialSortField===dateSortField&&active.length>1) {
+      // Date-sorted country streams are independent. Scan every stream tied
+      // at the best outstanding date boundary in the same wave; advancing
+      // only one country per loop needlessly serializes eight markets and
+      // made a complete page take hundreds of resumable requests.
       active.sort((a,b)=>compareSortValues(normalizeSortValue(a.boundary),normalizeSortValue(b.boundary))*sortDirection);
-      active=active.slice(0,1);
+      const bestBoundary=normalizeSortValue(active[0].boundary);
+      active=active.filter(cursor=>
+        compareSortValues(normalizeSortValue(cursor.boundary),bestBoundary)===0
+      ).slice(0,MAX_SCAN_SHARDS_PER_INVOCATION);
     }
     if(!active.length) break;
     // With one stream, scan a full page wave concurrently. With several
