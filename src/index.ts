@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v90-scan-debug";
+const CACHE_VERSION = "catalogue-v91-normalized-scan-offsets";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -549,6 +549,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // separately paginated streams; this preserves the selected-country boundary
   // while avoiding duplicate scans and slow global-page completion.
   const scanCountries:string[]=media==="tv"&&countryInclude.length?[countryInclude.join("|")]:[""];
+  const safeCursorOffset=(value:any)=>{
+    const parsed=Number(value);
+    return Number.isFinite(parsed)&&parsed>0?parsed:0;
+  };
   const cursors=seed?.cursors || [
     ...scanYears.flatMap(year=>scanCountries.map(country=>({
     country,year,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
@@ -561,6 +565,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     }))),
     ...(useSeriesYonkisSource?[{source:"seriesyonkis",country:"",year:null,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:initialSortField===dateSortField?(initialSortDirection===-1?String(yearTo??currentYear)+"-12-31":String(yearFrom)+"-01-01"):null}]:[])
   ];
+  // Older or partially serialized scan seeds can contain a non-numeric offset.
+  // Normalize it before planning jobs so a NaN offset cannot pin a cursor to
+  // the same TMDB page forever.
+  for(const cursor of cursors) cursor.offset=safeCursorOffset(cursor.offset);
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   let seriesYonkisChecks=Number(seed?.seriesYonkisChecks||0), seriesYonkisMatches=Number(seed?.seriesYonkisMatches||0);
@@ -644,14 +652,14 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     // country streams, scan one page per country to preserve balanced coverage.
     const singleStream=active.length===1;
     const remainingBudget=MAX_SCAN_SHARDS_PER_INVOCATION-shardsScannedThisRequest;
-    const singleStreamHasPartialPage=singleStream&&Math.max(0,Number(active[0].offset||0))>0;
+    const singleStreamHasPartialPage=singleStream&&safeCursorOffset(active[0].offset)>0;
     const jobCount=singleStream
       ? (singleStreamHasPartialPage?1:Math.min(SINGLE_STREAM_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1))
       : Math.min(remainingBudget,active.length);
     const jobs=Array.from({length:Math.max(1,jobCount)},(_,i)=>{
       const cursor=singleStream?active[0]:active[(countryWaveOffset+i)%active.length];
       const first=cursor.page+(singleStream?i:0);
-      return {cursor,pages:[first],offset:singleStream?Math.max(0,Number(cursor.offset||0)):Math.max(0,Number(cursor.offset||0))};
+      return {cursor,pages:[first],offset:safeCursorOffset(cursor.offset)};
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
@@ -732,7 +740,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     partial:!pageScanComplete||(results.length<30&&hasMore),
     tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
-    ...(bool(q.get("debugScan"))?{scanDebug:cursors.map(c=>({source:c.source||"tmdb",country:c.country||"",year:c.year??null,page:c.page,offset:c.offset,totalPages:c.totalPages,boundary:c.boundary??null}))}:{}),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
