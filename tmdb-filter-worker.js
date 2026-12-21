@@ -86,10 +86,9 @@ async function scanSeriesYonkis(body,media,env){
     const date=String(item.release_date||"");
     if(minDate&&date<minDate) return false;
     if(maxDate&&date>maxDate) return false;
-    if(Number(params.get("vote_average.gte")||0)>Number(item.vote_average||0)) return false;
-    const genres=(item.genre_ids||[]).map(String);
-    if(includeGenres.length&&!includeGenres.some(id=>genres.includes(id))) return false;
-    if(excludeGenres.some(id=>genres.includes(id))) return false;
+    // Do not reject mapped candidates using the snapshot's cached rating or
+    // genre_ids. Those fields can be incomplete/stale; authoritative TMDB
+    // details are fetched below and all rating/genre rules are applied there.
     return true;
   });
   const unique=[...new Map(candidates.map(item=>[String(item.id),item])).values()];
@@ -119,7 +118,21 @@ async function scanSeriesYonkis(body,media,env){
     matches+=checked.filter(item=>item.seriesYonkisMatched).length;
     const failed=checked.filter(item=>item.verificationError);
     if(failed.length) return {error:"SeriesYonkis mapped-title verification failed.",retryable:true,failedIds:failed.map(item=>item.id)};
-    const eligibleIds=new Set(checked.filter(item=>item.eligible).map(item=>String(item.id)));
+    const minRating=Number(params.get("vote_average.gte")||0);
+    const metadataEligibleIds=new Set(batchItems.filter((item,index)=>{
+      const details=detailRows[index];
+      if(!details) return false;
+      const rating=Number(details.vote_average??item.vote_average??0);
+      if(rating<minRating) return false;
+      const genres=(Array.isArray(details.genres)?details.genres.map(genre=>String(genre.id)):
+        Array.isArray(item.genre_ids)?item.genre_ids.map(String):[]);
+      // Include selections use OR semantics, while any excluded genre always
+      // wins, including when a title also matches an included genre.
+      if(includeGenres.length&&!includeGenres.some(id=>genres.includes(id))) return false;
+      if(excludeGenres.some(id=>genres.includes(id))) return false;
+      return true;
+    }).map(item=>String(item.id)));
+    const eligibleIds=new Set(checked.filter(item=>item.eligible&&metadataEligibleIds.has(String(item.id))).map(item=>String(item.id)));
     results.push(...batchItems.map((item,index)=>({item,index}))
       .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>{
       const details=detailRows[index]||{};
