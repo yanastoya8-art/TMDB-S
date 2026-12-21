@@ -105,6 +105,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   return {pages:pages.map(page=>merged.get(page)).filter(Boolean)};
 }
 async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page:number):Promise<any>{
+  const media: "movie"|"tv" = payload.media === "movie" ? "movie" : "tv";
   let lastError:Error|undefined;
   for(let attempt=0;attempt<3;attempt++){
     try{
