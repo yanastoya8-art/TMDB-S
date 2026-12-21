@@ -7,6 +7,7 @@ const seriesYonkisCatalogueIndexCache=new Map();
 const seriesYonkisCatalogueLoads=new Map();
 const seriesYonkisTmdbMapCache=new Map();
 const doramasFlixTmdbMapCache=new Map();
+const languageReactorTmdbMapCache=new Map();
 const seasonRuntimeCache=new Map();
 const seriesYonkisEdgeCache=globalThis.caches?.default;
 const SERIESYONKIS_TTL=12*60*60*1000;
@@ -70,6 +71,26 @@ async function loadDoramasFlixTmdbMap(env){
   doramasFlixTmdbMapCache.set("tv",{payload,expires:Date.now()+SERIESYONKIS_TTL});
   return payload;
 }
+async function loadLanguageReactorTmdbMap(media,env){
+  const key=media==="movie"?"movie":"tv";
+  const cached=languageReactorTmdbMapCache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.payload;
+  if(!env?.ASSETS) return {entries:[],mappedCount:0,unmatchedCount:0};
+  try{
+    const response=await env.ASSETS.fetch(new Request(new URL("/language-reactor/tmdb-map-"+key+".json","https://assets.local")));
+    if(response.status===404) return {entries:[],mappedCount:0,unmatchedCount:0};
+    if(!response.ok) throw new Error("Language Reactor TMDB mapping asset HTTP "+response.status);
+    const payload=await response.json();
+    if(!Array.isArray(payload.entries)) throw new Error("Language Reactor TMDB mapping is invalid");
+    languageReactorTmdbMapCache.set(key,{payload,expires:Date.now()+SERIESYONKIS_TTL});
+    return payload;
+  }catch(error){
+    // Language Reactor is an additive dub source. Its outage must not block
+    // native TMDB results or the existing SeriesYonkis/DoramasFlix sources.
+    console.warn("Language Reactor mapping unavailable for "+key+": "+(error instanceof Error?error.message:String(error)));
+    return {entries:[],mappedCount:0,unmatchedCount:0,sourceUnavailable:true};
+  }
+}
 // Convert mapped-source detail payloads back to TMDB Discover's browse shape.
 // The app consumes TMDBSearchResult for both native and mapped catalogue rows;
 // passing the full /tv/{id} or /movie/{id} detail object leaks nested detail-only
@@ -127,6 +148,7 @@ export function normalizeMappedBrowseResult(item,details,media){
   }
   if(snapshot.seriesyonkisMapped===true) result.seriesyonkisMapped=true;
   if(snapshot.doramasflixMapped===true) result.doramasflixMapped=true;
+  if(snapshot.languageReactorMapped===true) result.languageReactorMapped=true;
   return Object.fromEntries(Object.entries(result).filter(([,value])=>value!==undefined));
 }
 // DoramasFlix's genre slugs describe the catalogue's source classification.
@@ -164,12 +186,17 @@ function seriesYonkisSortValue(item,field,media){
 async function scanSeriesYonkis(body,media,env){
   const payload=await loadSeriesYonkisTmdbMap(media,env);
   const doramasFlixPayload=media==="tv"?await loadDoramasFlixTmdbMap(env):{entries:[]};
+  const languageReactorPayload=await loadLanguageReactorTmdbMap(media,env);
   const seriesYonkisIds=new Set((payload.entries||[]).map(item=>String(item.id)));
+  const doramasFlixIds=new Set((doramasFlixPayload.entries||[]).map(item=>String(item.id)));
   const mappedEntries=[
-    ...(payload.entries||[]).map(item=>({...item,doramasflixMapped:false,seriesyonkisMapped:true})),
+    ...(payload.entries||[]).map(item=>({...item,doramasflixMapped:false,seriesyonkisMapped:true,languageReactorMapped:false})),
     ...(doramasFlixPayload.entries||[])
       .filter(item=>!seriesYonkisIds.has(String(item.id)))
-      .map(item=>({...item,doramasflixMapped:true,seriesyonkisMapped:false}))
+      .map(item=>({...item,doramasflixMapped:true,seriesyonkisMapped:false,languageReactorMapped:false})),
+    ...(languageReactorPayload.entries||[])
+      .filter(item=>!seriesYonkisIds.has(String(item.id))&&!doramasFlixIds.has(String(item.id)))
+      .map(item=>({...item,doramasflixMapped:false,seriesyonkisMapped:false,languageReactorMapped:true}))
   ];
   const params=new URLSearchParams(String(body.params||""));
   const sortBy=String(params.get("sort_by")||"popularity.desc");
@@ -206,7 +233,7 @@ async function scanSeriesYonkis(body,media,env){
   const page=Math.max(1,Math.min(totalPages,Number(body.page)||1));
   const batch=unique.slice((page-1)*20,page*20);
   const results=[];
-  let checks=0,matches=0,doramasFlixMatches=0;
+  let checks=0,matches=0,doramasFlixMatches=0,languageReactorMatches=0;
   for(let offset=0;offset<batch.length;offset+=8){
     const batchItems=batch.slice(offset,offset+8);
     const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env,"browse")));
@@ -218,11 +245,13 @@ async function scanSeriesYonkis(body,media,env){
       original_name:media==="tv"?(detailRows[index]?.original_name||item.original_title):undefined,
       first_air_date:media==="tv"?(detailRows[index]?.first_air_date||item.release_date):undefined,
       seriesyonkisMapped:item.seriesyonkisMapped===true,
-      doramasflixMapped:item.doramasflixMapped===true
+      doramasflixMapped:item.doramasflixMapped===true,
+      languageReactorMapped:item.languageReactorMapped===true
     },media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage,detailRows[index])));
     checks+=checked.filter(item=>item.seriesYonkisChecked).length;
     matches+=checked.filter(item=>item.seriesYonkisMatched).length;
     doramasFlixMatches+=checked.filter(item=>item.doramasFlixMatched).length;
+    languageReactorMatches+=checked.filter(item=>item.languageReactorMatched).length;
     const failed=checked.filter(item=>item.verificationError);
     if(failed.length) return {error:"SeriesYonkis mapped-title verification failed.",retryable:true,failedIds:failed.map(item=>item.id)};
     const minRating=Number(params.get("vote_average.gte")||0);
@@ -256,7 +285,7 @@ async function scanSeriesYonkis(body,media,env){
     const comparison=typeof best==="number"&&typeof value==="number"?value-best:String(value).localeCompare(String(best),undefined,{sensitivity:"base"});
     return desc?(comparison<0?value:best):(comparison>0?value:best);
   }):null;
-  return {page,total_pages:totalPages,total_results:unique.length,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,results};
+  return {page,total_pages:totalPages,total_results:unique.length,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,results};
 }
 async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
@@ -533,7 +562,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // Only candidates with verified Spanish-dub evidence may pass the early
     // foreign-language gate: either a SeriesYonkis mapping or a DoramasFlix
     // entry from its Castellano/Latino dubbed-only filters.
-    if(needsSpanishAudio&&item.seriesyonkisMapped!==true&&item.doramasflixMapped!==true)
+    if(needsSpanishAudio&&item.seriesyonkisMapped!==true&&item.doramasflixMapped!==true&&item.languageReactorMapped!==true)
       return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false,doramasFlixMatched:false};
     // Reject candidates using Discover's cheap fields before any detail
     // subrequest. This is the same metadata-first pattern used by MyDubList-S.
@@ -555,10 +584,11 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // fallback when TMDB has no verified production company.
     const seriesYonkisChecked=needsSpanishAudio||!tmdbOfficial;
     const seriesYonkisMatched=seriesYonkisChecked
-      ? (item.seriesyonkisMapped===true || (!item.doramasflixMapped&&await hasSpanishDub(media,{...item,translations:details.translations,alternative_titles:details.alternative_titles},env)))
+      ? (item.seriesyonkisMapped===true || (!item.doramasflixMapped&&!item.languageReactorMapped&&await hasSpanishDub(media,{...item,translations:details.translations,alternative_titles:details.alternative_titles},env)))
       : false;
     const doramasFlixMatched=seriesYonkisChecked&&item.doramasflixMapped===true;
-    const spanishAudio=needsSpanishAudio&&(seriesYonkisMatched||doramasFlixMatched);
+    const languageReactorMatched=seriesYonkisChecked&&item.languageReactorMapped===true;
+    const spanishAudio=needsSpanishAudio&&(seriesYonkisMatched||doramasFlixMatched||languageReactorMatched);
     const editorialText=(String(item.title||item.name||"")+" "+String(details.overview||item.overview||"")).toLowerCase();
     const editorialKeywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
       .map(keyword=>String(keyword.name||"").toLowerCase());
@@ -577,14 +607,14 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const ratingEntries=preferredCertificationEntries(media,details,certCountry);
     const ageAllowed=passesCertificationFloor(ratingEntries,minAgeRating,maxAgeRating,hideAllAges);
     // Either trusted catalogue is valid source evidence: SeriesYonkis identity mapping or DoramasFlix's separate Castellano/Latino dubbed-only paths.
-    const isOfficial=tmdbOfficial||seriesYonkisMatched||doramasFlixMatched, anime=isAnime(item,details,media);
+    const isOfficial=tmdbOfficial||seriesYonkisMatched||doramasFlixMatched||languageReactorMatched, anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
-    if(!otherwiseEligible) return {id:String(item.id),eligible:false,seriesYonkisChecked,seriesYonkisMatched,doramasFlixMatched};
+    if(!otherwiseEligible) return {id:String(item.id),eligible:false,seriesYonkisChecked,seriesYonkisMatched,doramasFlixMatched,languageReactorMatched};
     // Runtime fallback is the most expensive metadata check. Fetch a main-season
     // episode only after every other eligibility rule has passed.
     const runtimeValues=media==="tv"?await tvEpisodeRuntimeValues(item.id,details,env):[details.runtime];
     const runtimeAllowed=runtimeValues.length>0&&runtimeValues.some(value=>Number(value)>=Number(minRuntime??20));
-    return {id:String(item.id),eligible:runtimeAllowed,seriesYonkisChecked,seriesYonkisMatched,doramasFlixMatched};
+    return {id:String(item.id),eligible:runtimeAllowed,seriesYonkisChecked,seriesYonkisMatched,doramasFlixMatched,languageReactorMatched};
   }catch(error){
     // Do not turn transient TMDB/detail/season failures into permanent
     // ineligible decisions. The scan endpoint recognizes this marker and
