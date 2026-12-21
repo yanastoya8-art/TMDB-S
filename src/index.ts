@@ -56,7 +56,7 @@ const edgeCache = (globalThis as any).caches?.default;
 // Splitting a page into ten service-binding calls consumed the caller's
 // subrequest/Worker-invocation budget on later pagination requests. The filter
 // Worker performs bounded two-title verification batches internally instead.
-async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]):Promise<any> {
+async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[], offset=0, limit=10):Promise<any> {
   const merged=new Map<number,any>();
   for(const page of pages) {
     let lastError:Error|undefined;
@@ -65,7 +65,7 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
       try {
         const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-pages",{
           method:"POST",headers:{"content-type":"application/json"},
-          body:JSON.stringify({...payload,pages:[page],offset:0,limit:20}),signal:AbortSignal.timeout(120_000)
+          body:JSON.stringify({...payload,pages:[page],offset,limit}),signal:AbortSignal.timeout(120_000)
         }));
         if(!response.ok) {
           const retryAfter=response.headers.get("Retry-After")||"";
@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v83-bounded-worker-scan";
+const CACHE_VERSION = "catalogue-v84-bounded-country-batches";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -522,15 +522,15 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  // Cloudflare Workers have a strict per-invocation CPU budget. Eight full
-  // shards can fan out into 160 detail verifications (plus SeriesYonkis and
-  // cursor persistence) in one request and trigger platform Error 1102.
-  // Keep each invocation to two shards; the existing resumable cursor carries
-  // progress across requests without dropping or weakening any content filters.
-  const MAX_SCAN_SHARDS_PER_INVOCATION=2;
+  // Bound CPU and detail-verification fan-out without forcing one country
+  // stream to monopolize dozens of serial requests. Each country shard verifies
+  // half a TMDB page per invocation; eight streams therefore process at most
+  // 80 candidates (rather than 160) while preserving the offset in its cursor.
+  const MAX_SCAN_SHARDS_PER_INVOCATION=8;
+  const MAX_CANDIDATES_PER_SHARD=10;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
-  const SHARD_WAVE_SIZE=2; // Keep nested TMDB requests below the shared six-open-connection ceiling.
+  const SINGLE_STREAM_WAVE_SIZE=2;
   // Every non-date sort must use one global TMDB stream. Splitting
   // popularity, rating, vote-count, or title sorting into year shards changes
   // the global order and can leave matching titles undiscovered or duplicate
@@ -550,7 +550,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const scanCountries:string[]=media==="tv"&&countryInclude.length?countryInclude:[""];
   const cursors=seed?.cursors || [
     ...scanYears.flatMap(year=>scanCountries.map(country=>({
-    country,year,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
+    country,year,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
     // Year partitions provide a safe sort upper/lower bound before their first
     // TMDB page is scanned. This lets date sorts skip years that cannot beat
     // the current page cutoff instead of fanning out across every year.
@@ -558,7 +558,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       ?(initialSortDirection===-1?String(year)+"-12-31":String(year)+"-01-01")
       :null
     }))),
-    ...(useSeriesYonkisSource?[{source:"seriesyonkis",country:"",year:null,page:1,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:null}]:[])
+    ...(useSeriesYonkisSource?[{source:"seriesyonkis",country:"",year:null,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,boundary:null}]:[])
   ];
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
@@ -637,13 +637,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const singleStream=active.length===1;
     const remainingBudget=MAX_SCAN_SHARDS_PER_INVOCATION-shardsScannedThisRequest;
     const jobCount=singleStream
-      ? Math.min(SHARD_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1)
-      : Math.min(SHARD_WAVE_SIZE,remainingBudget,active.length);
+      ? Math.min(SINGLE_STREAM_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1)
+      : Math.min(remainingBudget,active.length);
     const jobs=Array.from({length:Math.max(1,jobCount)},(_,i)=>{
       const cursor=singleStream?active[0]:active[(countryWaveOffset+i)%active.length];
       const first=cursor.page+(singleStream?i:0);
-      const last=Math.min(first,cursor.totalPages,MAX_TMDB_PAGES_PER_YEAR);
-      return {cursor,pages:[first]};
+      return {cursor,pages:[first],offset:singleStream?0:Math.max(0,Number(cursor.offset||0))};
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
@@ -651,7 +650,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming};
       const data=job.cursor.source==="seriesyonkis"
         ? await scanSeriesYonkisShard(env!,payload,job.pages[0])
-        : await scanShard(env!,{...payload,country:job.cursor.country,year:job.cursor.year},job.pages);
+        : await scanShard(env!,{...payload,country:job.cursor.country,year:job.cursor.year},job.pages,job.offset,job.cursor.source==="seriesyonkis"?20:MAX_CANDIDATES_PER_SHARD);
       return {cursor:job.cursor,pages:job.pages,data};
     }));
     for(const entry of wave) {
@@ -677,7 +676,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         shardsScanned++;
         shardsScannedThisRequest++;
       }
-      entry.cursor.page=entry.pages[entry.pages.length-1]+1;
+      if(entry.cursor.source==="seriesyonkis" || singleStream){
+        entry.cursor.page=entry.pages[entry.pages.length-1]+1;
+        entry.cursor.offset=0;
+      }else{
+        entry.cursor.offset=entry.offset+MAX_CANDIDATES_PER_SHARD;
+        if(entry.cursor.offset>=20){entry.cursor.page=entry.pages[entry.pages.length-1]+1;entry.cursor.offset=0;}
+      }
     }
     totalRawResults=cursors.reduce((sum,c)=>sum+c.totalResults,0);
   }
