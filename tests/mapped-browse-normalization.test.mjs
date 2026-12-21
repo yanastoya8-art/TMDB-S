@@ -45,44 +45,48 @@ test("normalizes SeriesYonkis TV details to the native TMDB browse shape", () =>
   assert.equal("production_companies" in result, false);
 });
 
-test("normalizes DoramasFlix movie details to the native TMDB browse shape", () => {
+test("normalizes DoramasFlix TV details to the native TMDB browse shape", () => {
   const result = normalizeMappedBrowseResult({
-    id: 98,
-    title: "Gladiator",
-    original_title: "Gladiator",
-    release_date: "2000-05-01",
-    original_language: "en",
-    origin_country: ["US"],
-    genre_ids: [28, 18],
+    id: 270420,
+    title: "No Tail to Tell",
+    original_title: "No Tail to Tell",
+    release_date: "2025-01-01",
+    original_language: "ko",
+    origin_country: ["KR"],
+    genre_ids: [18, 10765],
     doramasflixMapped: true
   }, {
-    id: 98,
-    title: "Gladiator",
-    original_title: "Gladiator",
-    overview: "A general seeks justice.",
+    id: 270420,
+    name: "No Tail to Tell",
+    original_name: "Gwi-gong-jae",
+    overview: "A fantasy drama.",
     poster_path: "/poster.jpg",
     backdrop_path: "/backdrop.jpg",
-    release_date: "2000-05-01",
-    original_language: "en",
-    origin_country: ["US"],
+    first_air_date: "2025-01-01",
+    original_language: "ko",
+    origin_country: ["KR"],
     popularity: "45.2",
     vote_average: "8.1",
     vote_count: "10000",
     adult: false,
-    genres: [{ id: 28 }, { id: 18 }],
-    belongs_to_collection: { id: 1, name: "Collection" }
-  }, "movie");
+    genres: [{ id: 18 }, { id: 10765 }],
+    seasons: [{ id: 1, season_number: 1, episode_count: 12 }],
+    episode_run_time: [60],
+    content_ratings: { results: [] }
+  }, "tv");
 
-  assert.equal(result.media_type, "movie");
-  assert.equal(result.id, 98);
-  assert.equal(result.title, "Gladiator");
-  assert.equal(result.original_title, "Gladiator");
+  assert.equal(result.media_type, "tv");
+  assert.equal(result.id, 270420);
+  assert.equal(result.name, "No Tail to Tell");
+  assert.equal(result.original_name, "Gwi-gong-jae");
   assert.equal(result.popularity, 45.2);
   assert.equal(result.vote_average, 8.1);
   assert.equal(result.vote_count, 10000);
-  assert.deepEqual(result.genre_ids, [28, 18]);
+  assert.deepEqual(result.genre_ids, [18, 10765]);
   assert.equal(result.doramasflixMapped, true);
-  assert.equal("belongs_to_collection" in result, false);
+  assert.equal("seasons" in result, false);
+  assert.equal("episode_run_time" in result, false);
+  assert.equal("content_ratings" in result, false);
 });
 
 test("uses valid snapshot fallbacks and drops malformed optional values", () => {
