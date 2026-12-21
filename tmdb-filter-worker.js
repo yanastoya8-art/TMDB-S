@@ -487,7 +487,12 @@ export default {
         },knownMapped:{
           darkTv:tv.entries.some(item=>String(item.id)==="70523"),
           gladiatorMovie:movie.entries.some(item=>String(item.id)==="98"),
-          foreignLanguageHeroMovie:movie.entries.some(item=>String(item.id)==="79")
+          foreignLanguageHeroMovie:movie.entries.some(item=>String(item.id)==="79"),
+          piratesDeadMansChest:movie.entries.some(item=>String(item.id)==="58"),
+          walkTheLine:movie.entries.some(item=>String(item.id)==="69"),
+          marsAttacks:movie.entries.some(item=>String(item.id)==="75"),
+          leonProfessional:movie.entries.some(item=>String(item.id)==="101"),
+          warOfTheWorlds:movie.entries.some(item=>String(item.id)==="74")
         },samples:{tv:tv.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language})),
           movie:movie.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language}))}});
       }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Mapping health failed"},{status:503});}
