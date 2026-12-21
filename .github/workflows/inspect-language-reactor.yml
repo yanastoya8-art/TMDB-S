@@ -1,0 +1,24 @@
+name: Inspect Language Reactor catalogue source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/inspect-language-reactor.mjs"
+      - ".github/workflows/inspect-language-reactor.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Inspect catalogue HTML and application bundles
+        run: node scripts/inspect-language-reactor.mjs
