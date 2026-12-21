@@ -154,7 +154,7 @@ for (const media of ["tv", "movie"]) {
     // catalogue alias (e.g. "Mars Attacks!" / "Marcianos al ataque").
     // Verify a wider shortlist against TMDB's official alternative-title list.
     for (const candidate of (direct.length ? [] : [...searchCandidates]
-      .sort((a, b) => Number(b.item.popularity || 0) - Number(a.item.popularity || 0))
+      .sort((a, b) => b.titleScore - a.titleScore || Number(b.item.popularity || 0) - Number(a.item.popularity || 0))
       .slice(0, 8))) {
       try {
         const alternatives = await tmdbAlternativeTitles(media, candidate.item.id);
