@@ -143,6 +143,9 @@ export function doramasFlixSourceGenreIds(item){
     animacion:16,animation:16,familia:10751,family:10751,
     documental:99,documentary:99,western:37
   };
+  const explicit=Array.isArray(item.source_genre_ids)
+    ?item.source_genre_ids.map(Number).filter(id=>Number.isInteger(id)&&id>0):[];
+  if(explicit.length) return [...new Set(explicit)];
   const slugs=Array.isArray(item.genreSlugs)?item.genreSlugs:[];
   return [...new Set(slugs.map(value=>String(value||"").trim().toLowerCase()
     .normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[_\\s]+/g,"-"))
