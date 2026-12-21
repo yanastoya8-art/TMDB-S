@@ -183,3 +183,9 @@ test("uses explicit generated DoramasFlix source genre IDs even if slug metadata
     assert.deepEqual(result.genre_ids, [18, 10765]);
   }
 });
+
+test("translates DoramasFlix fantasy slug to TMDB TV Fantasy genre", () => {
+  assert.deepEqual(doramasFlixSourceGenreIds({
+    doramasflixMapped: true, genreSlugs: ["fantasia"]
+  }), [10765]);
+});
