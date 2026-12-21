@@ -303,7 +303,7 @@ jobs:
           const newestPage1 = await getComplete("/api/eclipse/tv", newestParams, "Newest-first TV page 1");
           const newestDates1 = newestPage1.body.results.map(x => String(x.first_air_date || ""));
           if (!newestDates1.length || newestDates1.some((date, index) =>
-              !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || (index > 0 && date > newestDates1[index - 1]))) {
+              !/^\d{4}-\d{2}-\d{2}$/.test(date) || (index > 0 && date > newestDates1[index - 1]))) {
             throw new Error("Newest-first TV page 1 is empty, contains invalid dates, or is not descending: " + JSON.stringify(newestDates1));
           }
           console.log("PASS newest-first TV page 1:", newestPage1.ms + "ms", newestDates1[0], "to", newestDates1.at(-1));
@@ -315,7 +315,7 @@ jobs:
             const newest = await getComplete("/api/eclipse/tv", pageParams, "Newest-first TV page " + page);
             const dates = newest.body.results.map(x => String(x.first_air_date || ""));
             if (!dates.length || dates.some((date, index) =>
-                !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
                 (index > 0 && date > dates[index - 1]) || date > newestPreviousDate)) {
               throw new Error("Newest-first TV page " + page + " violated global descending date order: " + JSON.stringify(dates));
             }
