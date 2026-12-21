@@ -55,6 +55,99 @@ async function tmdbFind(imdbId) {
   }
   throw lastError || new Error("TMDB IMDb lookup failed for " + imdbId);
 }
+function normalizeTitle(value) {
+  return String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+async function tmdbSearch(media, query, year) {
+  await pace();
+  const url = new URL(TMDB_PROXY_URL + "/tmdb/search/" + media);
+  url.searchParams.set("query", query);
+  url.searchParams.set("language", "en-US");
+  url.searchParams.set("include_adult", "false");
+  url.searchParams.set("page", "1");
+  if (year) url.searchParams.set(media === "movie" ? "year" : "first_air_date_year", String(year));
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
+      const body = await response.text();
+      if (response.status === 429 || response.status >= 500) {
+        const error = new Error("TMDB title search HTTP " + response.status + ": " + body.slice(0, 300));
+        error.retryable = true;
+        throw error;
+      }
+      if (!response.ok) {
+        const error = new Error("TMDB title search HTTP " + response.status + ": " + body.slice(0, 300));
+        error.permanent = true;
+        throw error;
+      }
+      const payload = JSON.parse(body);
+      return Array.isArray(payload.results) ? payload.results : [];
+    } catch (error) {
+      lastError = error;
+      if (error?.permanent) throw error;
+      if (attempt < 4) await sleep(error?.retryable ? Math.min(15000, 1000 * (2 ** attempt)) : 500 * (attempt + 1));
+    }
+  }
+  throw lastError || new Error("TMDB title search failed for " + query);
+}
+async function tmdbExternalIds(media, id) {
+  await pace();
+  const url = new URL(TMDB_PROXY_URL + "/tmdb/" + media + "/" + encodeURIComponent(id) + "/external_ids");
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
+      const body = await response.text();
+      if (response.status === 429 || response.status >= 500) {
+        const error = new Error("TMDB external IDs HTTP " + response.status + ": " + body.slice(0, 300));
+        error.retryable = true;
+        throw error;
+      }
+      if (!response.ok) {
+        const error = new Error("TMDB external IDs HTTP " + response.status + ": " + body.slice(0, 300));
+        error.permanent = true;
+        throw error;
+      }
+      return JSON.parse(body);
+    } catch (error) {
+      lastError = error;
+      if (error?.permanent) throw error;
+      if (attempt < 4) await sleep(error?.retryable ? Math.min(15000, 1000 * (2 ** attempt)) : 500 * (attempt + 1));
+    }
+  }
+  throw lastError || new Error("TMDB external-ID lookup failed for " + id);
+}
+async function findByExactTitle(media, entry) {
+  const sourceTitles = [...new Set([entry.title, entry.englishTitle].map(normalizeTitle).filter(Boolean))];
+  const candidates = new Map();
+  for (const query of [...new Set([entry.title, entry.englishTitle].filter(value => typeof value === "string" && value.trim()))]) {
+    const yearResults = await tmdbSearch(media, query, entry.year);
+    const results = yearResults.length ? yearResults : await tmdbSearch(media, query, null);
+    for (const item of results) {
+      const language = normalizeLanguage(item.original_language);
+      const date = String((media === "tv" ? item.first_air_date : item.release_date) || "").slice(0, 4);
+      const year = Number(date) || null;
+      const names = media === "tv"
+        ? [item.name, item.original_name]
+        : [item.title, item.original_title];
+      const exactTitle = names.some(name => sourceTitles.includes(normalizeTitle(name)));
+      if (!exactTitle || language !== normalizeLanguage(entry.original_language) ||
+          (entry.year && year && Math.abs(year - entry.year) > 1)) continue;
+      candidates.set(String(item.id), item);
+    }
+  }
+  const verified = [];
+  for (const item of candidates.values()) {
+    const external = await tmdbExternalIds(media, item.id);
+    const returnedImdb = String(external.imdb_id || "").toLowerCase();
+    const sourceImdb = String(entry.imdbId || "").toLowerCase();
+    if (returnedImdb && returnedImdb !== sourceImdb) continue;
+    verified.push({ item, mappingMethod: returnedImdb === sourceImdb ? "title+imdb-confirmed" : "exact-title-year-language" });
+  }
+  return verified.length === 1 ? verified[0] : null;
+}
 async function mapLimit(items, limit, callback) {
   let cursor = 0;
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -90,11 +183,18 @@ for (const media of ["tv", "movie"]) {
         return language === normalizeLanguage(entry.original_language) &&
           (!entry.year || !year || Math.abs(year - entry.year) <= 1);
       });
-      if (exact.length !== 1) {
-        unmatched.push({ netflixId: entry.netflixId, imdbId: entry.imdbId, title: entry.title, year: entry.year, reason: exact.length ? "ambiguous-imdb-result" : "no-matching-tmdb-result" });
-        return;
+      let item = exact.length === 1 ? exact[0] : null;
+      let mappingMethod = item ? "imdb-find" : null;
+      if (!item) {
+        const fallback = await findByExactTitle(media, entry);
+        if (!fallback) {
+          unmatched.push({ netflixId: entry.netflixId, imdbId: entry.imdbId, title: entry.title, year: entry.year,
+            reason: exact.length ? "ambiguous-imdb-result-and-title-fallback" : "no-matching-imdb-or-exact-title-result" });
+          return;
+        }
+        item = fallback.item;
+        mappingMethod = fallback.mappingMethod;
       }
-      const item = exact[0];
       const id = Number(item.id);
       if (!Number.isSafeInteger(id) || id <= 0) {
         unmatched.push({ netflixId: entry.netflixId, imdbId: entry.imdbId, title: entry.title, year: entry.year, reason: "invalid-tmdb-id" });
@@ -116,6 +216,7 @@ for (const media of ["tv", "movie"]) {
         vote_count: Number(item.vote_count || 0),
         popularity: Number(item.popularity || 0),
         languageReactorMapped: true,
+        mappingMethod,
         netflixId: entry.netflixId,
         imdbId: entry.imdbId,
         sourceTitle: entry.title,
@@ -130,7 +231,7 @@ for (const media of ["tv", "movie"]) {
   });
   const payload = {
     source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID to TMDB",
-    mappingVersion: 3,
+    mappingVersion: 4,
     generatedAt: new Date().toISOString(),
     country: "ES",
     dubLanguage: "es",
