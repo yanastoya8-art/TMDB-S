@@ -1,10 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const API_KEY = process.env.TMDB_API_KEY;
-if (!API_KEY) throw new Error("TMDB_API_KEY is required to map Language Reactor titles.");
 const ROOT = resolve(process.cwd(), "public/language-reactor");
-const BASE = "https://api.themoviedb.org/3";
+const BASE = process.env.TMDB_PROXY_URL || "https://tmdb-proxy-s.yana-stoya8.workers.dev/tmdb";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let requestGate = Promise.resolve();
 let nextRequestAt = 0;
@@ -44,7 +42,6 @@ async function pace() {
 async function tmdb(path, params = {}) {
   await pace();
   const url = new URL(BASE + path);
-  url.searchParams.set("api_key", API_KEY);
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   }
