@@ -148,7 +148,7 @@ export function doramasFlixSourceGenreIds(item){
   if(explicit.length) return [...new Set(explicit)];
   const slugs=Array.isArray(item.genreSlugs)?item.genreSlugs:[];
   return [...new Set(slugs.map(value=>String(value||"").trim().toLowerCase()
-    .normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[_\\s]+/g,"-"))
+    .normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[_\s]+/g,"-"))
     .map(slug=>aliases[slug]??aliases[slug.replace(/-/g," ")]).filter(id=>Number.isInteger(id)&&id>0))];
 }
 function seriesYonkisSortValue(item,field,media){
