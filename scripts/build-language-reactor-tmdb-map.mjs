@@ -4,6 +4,14 @@ import { resolve } from "node:path";
 const API_KEY = process.env.TMDB_API_KEY;
 if (!API_KEY) throw new Error("TMDB_API_KEY is required to map Language Reactor titles.");
 const ROOT = resolve(process.cwd(), "public/language-reactor");
+const probeUrl = new URL("https://api.themoviedb.org/3/find/tt5753856");
+probeUrl.searchParams.set("api_key", API_KEY);
+probeUrl.searchParams.set("external_source", "imdb_id");
+const probeResponse = await fetch(probeUrl, { signal: AbortSignal.timeout(20000) });
+const probeText = await probeResponse.text();
+console.log("TMDB_FIND_PREFLIGHT", JSON.stringify({ status: probeResponse.status, body: probeText.slice(0, 800) }));
+if (!probeResponse.ok) throw new Error("TMDB IMDb lookup preflight failed with HTTP " + probeResponse.status + ": " + probeText.slice(0, 500));
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function normalizeLanguage(value) {
   return String(value || "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
@@ -96,6 +104,7 @@ for (const media of ["tv", "movie"]) {
         dubLanguage: "es"
       });
     } catch (error) {
+      if (failures.length < 5) console.error("Language Reactor TMDB mapping request failed", entry.imdbId, String(error?.message || error));
       failures.push({ imdbId: entry.imdbId, title: entry.title, error: String(error?.message || error).slice(0, 250) });
     }
   });
