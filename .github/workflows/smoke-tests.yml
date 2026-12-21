@@ -160,6 +160,40 @@ jobs:
             eligibility: seriesYonkis.darkEligibility, returned: seriesYonkis.darkReturned
           }));
 
+          // Health probes alone are insufficient: prove mapped foreign-language
+          // titles survive the complete browse path and are returned as rows.
+          const mappedTVParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
+            genreInclude: "sci-fi", page: "1"
+          });
+          const mappedTV = await getComplete("/api/eclipse/tv", mappedTVParams, "Mapped foreign-language TV browse");
+          const dark = mappedTV.body.results.find(x => String(x.id) === "70523");
+          if (!dark || String(dark.original_language || "").toLowerCase() !== "de") {
+            throw new Error("Mapped foreign-language TV title Dark did not reach the browse response: " +
+              JSON.stringify({ ids: mappedTV.body.results.map(x => x.id), checks: mappedTV.body.seriesYonkisChecks,
+                matches: mappedTV.body.seriesYonkisMatches }));
+          }
+          console.log("PASS mapped foreign-language TV browse:", dark.name, dark.original_language);
+
+          const mappedMovieParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2002", yearTo: "2002",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es", page: "1"
+          });
+          const mappedMovie = await getComplete("/api/eclipse/movies", mappedMovieParams, "Mapped foreign-language movie browse");
+          const cityOfGod = mappedMovie.body.results.find(x => String(x.id) === "598");
+          if (!cityOfGod || String(cityOfGod.original_language || "").toLowerCase() !== "pt") {
+            throw new Error("Mapped foreign-language movie City of God did not reach the browse response: " +
+              JSON.stringify({ ids: mappedMovie.body.results.map(x => x.id), checks: mappedMovie.body.seriesYonkisChecks,
+                matches: mappedMovie.body.seriesYonkisMatches }));
+          }
+          console.log("PASS mapped foreign-language movie browse:", cityOfGod.title, cityOfGod.original_language);
+
           const mappingResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/seriesyonkis-map-health", { signal: AbortSignal.timeout(60000) });
           const mapping = await mappingResponse.json();
           if (!mappingResponse.ok || !mapping.ok ||
