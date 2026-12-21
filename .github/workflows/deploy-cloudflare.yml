@@ -6,6 +6,12 @@ on:
     paths-ignore:
       - "public/seriesyonkis/catalogue-*.json"
       - "public/language-reactor/*.json"
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/inspect-language-reactor.yml"
+      - ".github/workflows/refresh-language-reactor.yml"
+      - ".github/workflows/deploy-cloudflare.yml"
+      - ".github/workflows/smoke-tests.yml"
   workflow_run:
     workflows: ["Refresh SeriesYonkis catalogue snapshots", "Refresh DoramasFlix dubbed catalogue", "Refresh Language Reactor Spanish dub catalogue"]
     types: [completed]
