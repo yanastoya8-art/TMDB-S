@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v100-seriesyonkis-title-mapping";
+const CACHE_VERSION = "catalogue-v101-doramasflix-dub-and-genre-prefilter";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -493,7 +493,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
             ...(Array.isArray(seed.publishedIds)?seed.publishedIds.map(String):[])
           ])],
           seriesYonkisChecks:Math.max(Number(previousSeed.seriesYonkisChecks||0),Number(seed.seriesYonkisChecks||0)),
-          seriesYonkisMatches:Math.max(Number(previousSeed.seriesYonkisMatches||0),Number(seed.seriesYonkisMatches||0))
+          seriesYonkisMatches:Math.max(Number(previousSeed.seriesYonkisMatches||0),Number(seed.seriesYonkisMatches||0)),
+          doramasFlixMatches:Math.max(Number(previousSeed.doramasFlixMatches||0),Number(seed.doramasFlixMatches||0))
         };
       }
     }
@@ -599,6 +600,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const eligible:any[]=Array.isArray(seed?.eligible)?[...seed.eligible]:[];
   let totalRawResults=Number(seed?.totalRawResults||0), firstData:any=seed?.firstData||null, shardsScanned=Number(seed?.shardsScanned||0);
   let seriesYonkisChecks=Number(seed?.seriesYonkisChecks||0), seriesYonkisMatches=Number(seed?.seriesYonkisMatches||0);
+  let doramasFlixMatches=Number(seed?.doramasFlixMatches||0);
   let countryWaveOffset=Math.max(0,Number(seed?.countryWaveOffset||0));
   const sortMatch=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
   const sortField=sortMatch?.[1]||"";
@@ -717,6 +719,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       for(const pageResult of pageResults) {
         seriesYonkisChecks+=Math.max(0,Number(pageResult.seriesYonkisChecks||0));
         seriesYonkisMatches+=Math.max(0,Number(pageResult.seriesYonkisMatches||0));
+        doramasFlixMatches+=Math.max(0,Number(pageResult.doramasFlixMatches||0));
         if(!firstData) firstData={results:[],total_pages:Number(pageResult.total_pages||1),total_results:0};
         entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_YEAR,Math.max(1,Number(pageResult.total_pages||1)));
         entry.cursor.totalResults=Number(pageResult.total_results||0);
@@ -780,17 +783,17 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
     partial:!pageScanComplete||(results.length<30&&hasMore),
-    tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countriesScanned:media==="tv"?countryInclude:[],
+    tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
     ...(bool(q.get("debugScan"))?{scanDebug:{logicalPage,seedPublishedCount:Array.isArray(seed?.publishedIds)?seed.publishedIds.length:0,previousPublishedCount:Array.isArray(previousSeedDebug?.publishedIds)?previousSeedDebug.publishedIds.length:0,previousPublishedAfterCount:Array.isArray(previousSeedDebug?.publishedIdsAfterPage)?previousSeedDebug.publishedIdsAfterPage.length:0,previousPageComplete:previousSeedDebug?.pageComplete??null,publishedCount:publishedIds.size,resultIds:results.map(item=>String(item.id))}}:{}),
-    filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
+    filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,doramasFlixSpanishDubFallback:media==="tv",animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
   if(shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   // Keep the current page reproducible on retries. The IDs published by
   // this page are carried separately and applied only when page N+1 resumes
   // from page N's cursor.
-  const nextScanSeed={eligible:uniqueEligible,publishedIds:[...publishedIds],publishedIdsAfterPage:nextPublishedIds,pageComplete:pageScanComplete,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countryWaveOffset};
+  const nextScanSeed={eligible:uniqueEligible,publishedIds:[...publishedIds],publishedIdsAfterPage:nextPublishedIds,pageComplete:pageScanComplete,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
   // Persist the authoritative cursor before returning; unlike KV, a Durable
   // Object read-after-write is strongly consistent from every Worker POP.
@@ -830,7 +833,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
-  if(pageScanComplete && (results.length>=30||!hasMore)) prefetchNext({eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countryWaveOffset});
+  if(pageScanComplete && (results.length>=30||!hasMore)) prefetchNext({eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,countryWaveOffset});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","Cache-Control":shouldCacheResponse?"public, max-age=300":"no-store","X-Cache":"MISS"}});
 }
 export default {
