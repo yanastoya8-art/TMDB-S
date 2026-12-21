@@ -242,7 +242,7 @@ jobs:
           // DoramasFlix is queried through two independent dubbed-only paths
           // (Castellano and Latino). The Remarried Empress is already mapped
           // by SeriesYonkis; No Tail to Tell is a DoramasFlix-only fallback.
-          const 2026FantasyParams = new URLSearchParams({
+          const fantasy2026Params = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2026", yearTo: "2026",
             minRating: "6", minVotes: "1", minRuntime: "20",
             minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
@@ -250,8 +250,8 @@ jobs:
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
             genreInclude: "fantasy,sci-fi", page: "1"
           });
-          const 2026Fantasy = await getComplete("/api/eclipse/tv", 2026FantasyParams, "2026 Fantasy/Sci-Fi doramas");
-          const 2026Ids = new Set(2026Fantasy.body.results.map(x => String(x.id)));
+          const fantasy2026 = await getComplete("/api/eclipse/tv", fantasy2026Params, "2026 Fantasy/Sci-Fi doramas");
+          const 2026Ids = new Set(fantasy2026.body.results.map(x => String(x.id)));
           if (!2026Ids.has("279246") || !2026Ids.has("270420")) {
             throw new Error("The Remarried Empress (SeriesYonkis) or No Tail to Tell (DoramasFlix Latino) is missing from the filtered 2026 browse page: " +
               JSON.stringify({ids:[...2026Ids],doramasFlixMatches:2026Fantasy.body.doramasFlixMatches}));
@@ -259,7 +259,7 @@ jobs:
           console.log("PASS SeriesYonkis + DoramasFlix 2026 Fantasy/Sci-Fi:", ["279246","270420"].map(id =>
             2026Fantasy.body.results.find(x => String(x.id) === id)?.name || 2026Fantasy.body.results.find(x => String(x.id) === id)?.title));
 
-          const 2023FantasyParams = new URLSearchParams({
+          const fantasy2023Params = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2023", yearTo: "2023",
             minRating: "6", minVotes: "1", minRuntime: "20",
             minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
@@ -267,8 +267,8 @@ jobs:
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
             genreInclude: "fantasy,sci-fi", page: "1"
           });
-          const 2023Fantasy = await getComplete("/api/eclipse/tv", 2023FantasyParams, "2023 Fantasy/Sci-Fi doramas");
-          const yuYu = 2023Fantasy.body.results.find(x => String(x.id) === "121659");
+          const fantasy2023 = await getComplete("/api/eclipse/tv", fantasy2023Params, "2023 Fantasy/Sci-Fi doramas");
+          const yuYu = fantasy2023.body.results.find(x => String(x.id) === "121659");
           if (!yuYu || String(yuYu.original_language || "").toLowerCase() !== "ja") {
             throw new Error("Live-action Yu Yu Hakusho did not reach the 2023 Fantasy/Sci-Fi browse page: " +
               JSON.stringify({ids:2023Fantasy.body.results.map(x=>x.id)}));
