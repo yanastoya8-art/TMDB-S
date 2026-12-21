@@ -138,7 +138,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
         if(!Number.isFinite(Number(item?.popularity))||Number(item.popularity)<0) issues.push("invalid popularity");
         if(!Number.isFinite(Number(item?.vote_average))||Number(item.vote_average)<0||Number(item.vote_average)>10) issues.push("invalid vote_average");
         if(!Number.isSafeInteger(Number(item?.vote_count))||Number(item.vote_count)<0) issues.push("invalid vote_count");
-        if(typeof date!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) issues.push("invalid "+(media==="movie"?"release_date":"first_air_date"));
+        if(typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date)) issues.push("invalid "+(media==="movie"?"release_date":"first_air_date"));
         return issues.length?[{index,id:Number.isFinite(id)?id:null,issues}]:[];
       }):[{index:-1,id:null,issues:["results is not an array"]}];
       if(!Number.isFinite(totalPages)||totalPages<1||!Number.isSafeInteger(returnedPage)||
