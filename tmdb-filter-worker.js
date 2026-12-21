@@ -193,8 +193,25 @@ const detailsCache=new Map();
 // use bounded batches, TMDB's own 429/5xx retry policy, and Cloudflare edge
 // caching. A fixed 350 ms sleep multiplied across every detail request made
 // sparse catalogue pages needlessly slow (often by several seconds).
+const TMDB_DETAIL_CONCURRENCY = 6;
+let activeTMDBDetailRequests = 0;
+const tmdbDetailWaiters = [];
 async function fetchTmdbWithLimit(url,options){
-  return fetch(url,options);
+  // scan-pages may verify several Discover shards concurrently. Bound detail
+  // requests across the whole filter-worker isolate, not just within each
+  // shard, so parallel pages cannot multiply eight requests into dozens and
+  // trigger TMDB 429s that abort an otherwise valid browse page.
+  if(activeTMDBDetailRequests>=TMDB_DETAIL_CONCURRENCY){
+    await new Promise(resolve=>tmdbDetailWaiters.push(resolve));
+  }
+  activeTMDBDetailRequests++;
+  try{
+    return await fetch(url,options);
+  }finally{
+    activeTMDBDetailRequests--;
+    const next=tmdbDetailWaiters.shift();
+    if(next) next();
+  }
 }
 function tmdbRetryDelay(response,attempt){
   const header=String(response?.headers?.get("Retry-After")||"").trim();
@@ -213,7 +230,7 @@ async function tmdbDetails(media,id,env){
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
   let lastError;
-  for(let attempt=0;attempt<3;attempt++){
+  for(let attempt=0;attempt<4;attempt++){
     try{
       const response=await fetchTmdbWithLimit(url,{
         headers:{accept:"application/json"},
@@ -232,7 +249,7 @@ async function tmdbDetails(media,id,env){
         lastError=new Error("TMDB details HTTP "+response.status+": "+text.slice(0,200));
         if(response.status!==429&&response.status<500) throw lastError;
         const retryDelay=tmdbRetryDelay(response,attempt);
-        if(attempt<2) await new Promise(resolve=>setTimeout(resolve,retryDelay));
+        if(attempt<3) await new Promise(resolve=>setTimeout(resolve,retryDelay));
         continue;
       }
       const details=JSON.parse(text);
@@ -241,7 +258,7 @@ async function tmdbDetails(media,id,env){
     }catch(error){
       lastError=error instanceof Error?error:new Error(String(error));
       if(lastError.message.startsWith("TMDB details HTTP ")&&!/HTTP (429|5\\d\\d):/.test(lastError.message)) throw lastError;
-      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,Math.min(4000,1000*Math.pow(2,attempt))));
+      if(attempt<3) await new Promise(resolve=>setTimeout(resolve,Math.min(6000,1000*Math.pow(2,attempt))));
     }
   }
   throw lastError||new Error("TMDB details request failed");
