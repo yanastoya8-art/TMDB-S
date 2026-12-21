@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v95-preserve-job-offset";
+const CACHE_VERSION = "catalogue-v96-publication-debug";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -466,12 +466,14 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     return best;
   };
   if(!seed) seed=await loadCurrentScanSeed();
+  let previousSeedDebug:any=null;
   if(page>1) {
     // Always reconcile a logical page with the preceding page's authoritative
     // publication snapshot, even when this page already has a prefetched or
     // partially resumed cursor. Otherwise a stale page-N seed can omit the
     // IDs published by page N-1 and repeat those titles.
     const previousSeed=await loadPreviousScanSeed();
+    previousSeedDebug=previousSeed;
     if(previousSeed) {
       if(!seed) seed=previousSeed;
       else {
@@ -765,6 +767,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     partial:!pageScanComplete||(results.length<30&&hasMore),
     tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
+    ...(bool(q.get("debugScan"))?{scanDebug:{logicalPage,seedPublishedCount:Array.isArray(seed?.publishedIds)?seed.publishedIds.length:0,previousPublishedCount:Array.isArray(previousSeedDebug?.publishedIds)?previousSeedDebug.publishedIds.length:0,previousPublishedAfterCount:Array.isArray(previousSeedDebug?.publishedIdsAfterPage)?previousSeedDebug.publishedIdsAfterPage.length:0,previousPageComplete:previousSeedDebug?.pageComplete??null,publishedCount:publishedIds.size,resultIds:results.map(item=>String(item.id))}}:{}),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
