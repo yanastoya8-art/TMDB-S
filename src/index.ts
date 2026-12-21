@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v82-search-verified-resumable-country-scan";
+const CACHE_VERSION = "catalogue-v83-bounded-worker-scan";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -522,7 +522,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Query each selected country independently. TMDB's origin-country filter
   // is a single code, so joining country codes with "|" silently loses coverage.
   const targetCount=logicalPage*30;
-  const MAX_SCAN_SHARDS_PER_INVOCATION=8;
+  // Cloudflare Workers have a strict per-invocation CPU budget. Eight full
+  // shards can fan out into 160 detail verifications (plus SeriesYonkis and
+  // cursor persistence) in one request and trigger platform Error 1102.
+  // Keep each invocation to two shards; the existing resumable cursor carries
+  // progress across requests without dropping or weakening any content filters.
+  const MAX_SCAN_SHARDS_PER_INVOCATION=2;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SHARD_WAVE_SIZE=2; // Keep nested TMDB requests below the shared six-open-connection ceiling.
