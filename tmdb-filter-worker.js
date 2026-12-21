@@ -707,6 +707,8 @@ export default {
             myDemonTv:find(tv.entries||[],"My Demon"),
             theGloryTv:find(tv.entries||[],"The Glory"),
             thePlaylistTv:find(tv.entries||[],"The Playlist"),
+            theGiftTv:find(tv.entries||[],"The Gift"),
+            thaiCaveRescueTv:find(tv.entries||[],"Thai Cave Rescue"),
             kohrraTv:find(tv.entries||[],"Kohrra"),
             parasiteMovie:find(movie.entries||[],"Parasite"),
             allQuietMovie:find(movie.entries||[],"All Quiet on the Western Front"),
