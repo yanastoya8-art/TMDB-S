@@ -164,7 +164,12 @@ jobs:
               Number(mapping.mappings?.movie?.mapped || 0) < 1000 ||
               !mapping.knownMapped?.darkTv ||
               !mapping.knownMapped?.gladiatorMovie ||
-              !mapping.knownMapped?.foreignLanguageHeroMovie) {
+              !mapping.knownMapped?.foreignLanguageHeroMovie ||
+    !mapping.knownMapped?.piratesDeadMansChest ||
+    !mapping.knownMapped?.walkTheLine ||
+    !mapping.knownMapped?.marsAttacks ||
+    !mapping.knownMapped?.leonProfessional ||
+    !mapping.knownMapped?.warOfTheWorlds) {
             throw new Error("SeriesYonkis-to-TMDB ID mapping is incomplete: " + JSON.stringify(mapping));
           }
           console.log("PASS persistent SeriesYonkis-to-TMDB mappings:", JSON.stringify(mapping.mappings));
