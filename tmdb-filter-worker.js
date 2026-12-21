@@ -104,7 +104,7 @@ async function scanSeriesYonkis(body,media,env){
   let checks=0,matches=0;
   for(let offset=0;offset<batch.length;offset+=8){
     const batchItems=batch.slice(offset,offset+8);
-    const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env)));
+    const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env,"browse")));
     const checked=await Promise.all(batchItems.map((item,index)=>evaluate({
       ...(detailRows[index]||{}),...item,
       title:media==="movie"?(detailRows[index]?.title||item.title):undefined,
@@ -113,7 +113,7 @@ async function scanSeriesYonkis(body,media,env){
       original_name:media==="tv"?(detailRows[index]?.original_name||item.original_title):undefined,
       first_air_date:media==="tv"?(detailRows[index]?.first_air_date||item.release_date):undefined,
       seriesyonkisMapped:true
-    },media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage)));
+    },media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage,detailRows[index])));
     checks+=checked.filter(item=>item.seriesYonkisChecked).length;
     matches+=checked.filter(item=>item.seriesYonkisMatched).length;
     const failed=checked.filter(item=>item.verificationError);
@@ -226,11 +226,16 @@ function tmdbRetryDelay(response,attempt){
   if(Number.isFinite(date)&&date>Date.now()) return Math.min(8000,Math.max(1000,date-Date.now()));
   return Math.min(6000,1500*Math.pow(2,attempt));
 }
-async function tmdbDetails(media,id,env){
-  const cacheKey=media+":"+String(id);
+async function tmdbDetails(media,id,env,profile="full"){
+  // Mapped browse candidates already have a SeriesYonkis identity proof, so
+  // they do not need TMDB translations/alternative-title payloads. Keep those
+  // heavier appendices for ordinary candidates that may need alias matching.
+  const cacheKey=media+":"+String(id)+":"+profile;
   const cached=detailsCache.get(cacheKey);
   if(cached&&cached.expires>Date.now()) return cached.value;
-  const append=media==="tv"?"content_ratings,keywords,translations,alternative_titles":"release_dates,keywords,translations,alternative_titles";
+  const append=profile==="browse"
+    ?(media==="tv"?"content_ratings,keywords":"release_dates,keywords")
+    :(media==="tv"?"content_ratings,keywords,translations,alternative_titles":"release_dates,keywords,translations,alternative_titles");
   const url=new URL("https://api.themoviedb.org/3/"+media+"/"+encodeURIComponent(String(id)));
   url.searchParams.set("api_key",env.TMDB_API_KEY);
   url.searchParams.set("append_to_response",append);
@@ -412,7 +417,7 @@ export function preferredCertificationEntries(media,details){
   }
   return [];
 }
-async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating,hideAllAges,minRuntime,ignoreLanguage){
+async function evaluate(item,media,env,countryExclude,countryInclude,languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating,hideAllAges,minRuntime,ignoreLanguage,preloadedDetails){
   try{
     const included=(languageInclude||["en","es"]).map(normalizeLanguage);
     const excluded=(languageExclude||[]).map(normalizeLanguage);
@@ -436,7 +441,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // miss. Discover items can carry an empty/partial translations property;
     // checking them first could cache a false negative and hide a valid Spanish
     // title alias on this page or any later resumed page.
-    const details=await tmdbDetails(media,item.id,env);
+    const details=preloadedDetails??await tmdbDetails(media,item.id,env);
     // A missing TMDB resource is an ineligible stale Discover candidate, not
     // a verification outage. Keep scanning the rest of the page normally.
     if(!details) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
