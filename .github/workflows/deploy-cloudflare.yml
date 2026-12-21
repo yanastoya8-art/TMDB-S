@@ -226,6 +226,24 @@ jobs:
             throw new Error("SeriesYonkis-to-TMDB ID mapping is incomplete: " + JSON.stringify(mapping));
           }
           console.log("PASS persistent SeriesYonkis-to-TMDB mappings:", JSON.stringify(mapping.mappings));
+          const searchVerifyResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/search-verify", {
+            method: "POST",
+            headers: { "content-type": "application/json", "accept": "application/json" },
+            body: JSON.stringify({ media: "tv", items: [
+              { id: 70523, original_language: "de" },
+              { id: 999999999, original_language: "fr" },
+              { id: 1, original_language: "en" }
+            ] }),
+            signal: AbortSignal.timeout(15000)
+          });
+          const searchVerify = await searchVerifyResponse.json();
+          if (!searchVerifyResponse.ok || !Array.isArray(searchVerify.acceptedIds) ||
+              !searchVerify.acceptedIds.includes("70523") ||
+              !searchVerify.acceptedIds.includes("1") ||
+              searchVerify.acceptedIds.includes("999999999")) {
+            throw new Error("TMDB-S search native-language/SeriesYonkis verification failed: " + JSON.stringify(searchVerify));
+          }
+          console.log("PASS TMDB-S search verification: native English and mapped SeriesYonkis title accepted; unrelated foreign title rejected");
 
           const certificationResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/certification-health", { signal: AbortSignal.timeout(30000) });
           const certification = await certificationResponse.json();
