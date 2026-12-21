@@ -5,8 +5,9 @@ on:
     branches: [main]
     paths-ignore:
       - "public/seriesyonkis/catalogue-*.json"
+      - "public/language-reactor/*.json"
   workflow_run:
-    workflows: ["Refresh SeriesYonkis catalogue snapshots", "Refresh DoramasFlix dubbed catalogue"]
+    workflows: ["Refresh SeriesYonkis catalogue snapshots", "Refresh DoramasFlix dubbed catalogue", "Refresh Language Reactor Spanish dub catalogue"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
