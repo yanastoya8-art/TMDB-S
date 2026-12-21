@@ -647,13 +647,17 @@ jobs:
               throw new Error("Language Reactor " + media + " mapping included native English/Spanish or has no sample: " + JSON.stringify(samples));
             }
           }
-          if (!body.knownMatches?.theGloryTv || !body.knownMatches?.thePlaylistTv) {
-            throw new Error("Language Reactor exact-title fallback did not recover The Glory and The Playlist: " +
-              JSON.stringify({theGloryTv:body.knownMatches?.theGloryTv,thePlaylistTv:body.knownMatches?.thePlaylistTv,
+          const fallbackTitles = body.knownMatches || {};
+          const missingFallbackTitles = ["theGloryTv","thePlaylistTv","theGiftTv","thaiCaveRescueTv"]
+            .filter(key => !fallbackTitles[key]);
+          if (missingFallbackTitles.length) {
+            throw new Error("Language Reactor verified title mappings are missing: " +
+              JSON.stringify({missingFallbackTitles,knownMatches:fallbackTitles,
                 tvMappingMethods:body.counts?.tv?.mappingMethodCounts}));
           }
           console.log("PASS Language Reactor fallback title matches:", JSON.stringify({
-            theGloryTv:body.knownMatches.theGloryTv,thePlaylistTv:body.knownMatches.thePlaylistTv,
+            theGloryTv:fallbackTitles.theGloryTv,thePlaylistTv:fallbackTitles.thePlaylistTv,
+            theGiftTv:fallbackTitles.theGiftTv,thaiCaveRescueTv:fallbackTitles.thaiCaveRescueTv,
             tvMappingMethods:body.counts.tv.mappingMethodCounts
           }));
           console.log("PASS Language Reactor Spanish-dub catalogues:", JSON.stringify(body.counts));
