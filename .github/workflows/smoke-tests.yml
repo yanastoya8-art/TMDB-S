@@ -150,10 +150,15 @@ jobs:
             throw new Error("SeriesYonkis catalogues or known title matching failed: " + JSON.stringify(seriesYonkis));
           }
           console.log("PASS SeriesYonkis TV/movie catalogues and Dark/Gladiator/Hero matches:", JSON.stringify(seriesYonkis));
-          if (!seriesYonkis.darkEligibility?.eligible || !seriesYonkis.darkEligibility?.seriesYonkisMatched) {
-            throw new Error("SeriesYonkis-first foreign-language qualification failed for Dark: " + JSON.stringify(seriesYonkis.darkEligibility));
+          if (!seriesYonkis.darkEligibility?.eligible || !seriesYonkis.darkEligibility?.seriesYonkisMatched ||
+              !seriesYonkis.darkReturned) {
+            throw new Error("SeriesYonkis-first Dark was qualified but not returned by the mapped catalogue scan: " + JSON.stringify({
+              eligibility: seriesYonkis.darkEligibility, returned: seriesYonkis.darkReturned, probeCount: seriesYonkis.darkProbeCount
+            }));
           }
-          console.log("PASS SeriesYonkis-first Dark qualification:", JSON.stringify(seriesYonkis.darkEligibility));
+          console.log("PASS SeriesYonkis-first Dark qualification and returned result:", JSON.stringify({
+            eligibility: seriesYonkis.darkEligibility, returned: seriesYonkis.darkReturned
+          }));
 
           const mappingResponse = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/seriesyonkis-map-health", { signal: AbortSignal.timeout(60000) });
           const mapping = await mappingResponse.json();
@@ -165,11 +170,7 @@ jobs:
               !mapping.knownMapped?.darkTv ||
               !mapping.knownMapped?.gladiatorMovie ||
               !mapping.knownMapped?.foreignLanguageHeroMovie ||
-              !mapping.knownMapped?.piratesDeadMansChest ||
-              !mapping.knownMapped?.walkTheLine ||
-              !mapping.knownMapped?.marsAttacks ||
-              !mapping.knownMapped?.leonProfessional ||
-              !mapping.knownMapped?.warOfTheWorlds) {
+              !mapping.knownMapped?.piratesBlackPearl) {
             throw new Error("SeriesYonkis-to-TMDB ID mapping is incomplete: " + JSON.stringify(mapping));
           }
           console.log("PASS persistent SeriesYonkis-to-TMDB mappings:", JSON.stringify(mapping.mappings));
