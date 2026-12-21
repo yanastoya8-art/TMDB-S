@@ -134,20 +134,27 @@ async function findByExactTitle(media, entry) {
         ? [item.name, item.original_name]
         : [item.title, item.original_title];
       const exactTitle = names.some(name => sourceTitles.includes(normalizeTitle(name)));
-      if (!exactTitle || language !== normalizeLanguage(entry.original_language) ||
+      // Language Reactor's scraped original-language tag is not authoritative:
+      // several Netflix rows carry the page/UI language instead of the title's
+      // actual production language. Require an exact title and close year, then
+      // trust TMDB's canonical language while excluding native English/Spanish.
+      if (!exactTitle || !language || ["en", "es"].includes(language) ||
           (entry.year && year && Math.abs(year - entry.year) > 1)) continue;
       candidates.set(String(item.id), item);
     }
   }
-  const verified = [];
-  for (const item of candidates.values()) {
-    const external = await tmdbExternalIds(media, item.id);
-    const returnedImdb = String(external.imdb_id || "").toLowerCase();
-    const sourceImdb = String(entry.imdbId || "").toLowerCase();
-    if (returnedImdb && returnedImdb !== sourceImdb) continue;
-    verified.push({ item, mappingMethod: returnedImdb === sourceImdb ? "title+imdb-confirmed" : "exact-title-year-language" });
-  }
-  return verified.length === 1 ? verified[0] : null;
+  const sourceLanguage = normalizeLanguage(entry.original_language);
+  const preferred = [...candidates.values()].filter(item => normalizeLanguage(item.original_language) === sourceLanguage);
+  const pool = preferred.length ? preferred : [...candidates.values()];
+  if (pool.length !== 1) return null;
+  const item = pool[0];
+  const external = await tmdbExternalIds(media, item.id);
+  const returnedImdb = String(external.imdb_id || "").toLowerCase();
+  const sourceImdb = String(entry.imdbId || "").toLowerCase();
+  const mappingMethod = returnedImdb === sourceImdb
+    ? "title+imdb-confirmed"
+    : returnedImdb ? "exact-title-year-language-imdb-conflict" : "exact-title-year-language";
+  return { item, mappingMethod };
 }
 async function mapLimit(items, limit, callback) {
   let cursor = 0;
@@ -235,7 +242,7 @@ for (const media of ["tv", "movie"]) {
     return counts;
   }, {});
   const payload = {
-    source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year/language to TMDB",
+    source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB canonical language",
     mappingVersion: 4,
     mappingMethodCounts,
     generatedAt: new Date().toISOString(),
