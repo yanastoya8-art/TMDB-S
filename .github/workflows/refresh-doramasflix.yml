@@ -11,6 +11,10 @@ on:
   schedule:
     - cron: "23 */12 * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Refresh SeriesYonkis catalogue snapshots"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
@@ -21,6 +25,7 @@ concurrency:
 
 jobs:
   refresh:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
