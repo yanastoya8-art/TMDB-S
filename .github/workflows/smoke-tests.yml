@@ -539,3 +539,29 @@ jobs:
             console.log("PASS movie page " + page + ":", next.ms + "ms", "cache=" + next.cache, "no duplicates");
           }
           NODE
+      - name: Verify Language Reactor Spanish-dub TV and movie mappings
+        env:
+          FILTER_BASE_URL: https://tmdb-filter-s.yana-stoya8.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          const response = await fetch(process.env.FILTER_BASE_URL + "/language-reactor-health", {
+            signal: AbortSignal.timeout(60000)
+          });
+          const body = await response.json();
+          if (!response.ok || !body.ok) throw new Error("Language Reactor health failed: " + JSON.stringify(body));
+          for (const media of ["tv", "movie"]) {
+            const counts = body.counts?.[media];
+            if (!counts || counts.snapshot < 1 || counts.mapped < 1 || counts.requestFailures > 0) {
+              throw new Error("Language Reactor " + media + " catalogue is incomplete: " + JSON.stringify(counts));
+            }
+          }
+          for (const media of ["tv", "movie"]) {
+            const samples = body.samples?.[media] || [];
+            if (!samples.length || samples.some(item => ["en", "es"].includes(String(item.language || "").toLowerCase()))) {
+              throw new Error("Language Reactor " + media + " mapping included native English/Spanish or has no sample: " + JSON.stringify(samples));
+            }
+          }
+          console.log("PASS Language Reactor Spanish-dub catalogues:", JSON.stringify(body.counts));
+          console.log("Foreign-language TV samples:", JSON.stringify(body.samples.tv.slice(0, 5)));
+          console.log("Foreign-language movie samples:", JSON.stringify(body.samples.movie.slice(0, 5)));
+          NODE
