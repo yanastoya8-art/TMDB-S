@@ -520,7 +520,10 @@ export default {
           walkTheLine:movie.entries.some(item=>String(item.id)==="69"),
           marsAttacks:movie.entries.some(item=>String(item.id)==="75"),
           leonProfessional:movie.entries.some(item=>String(item.id)==="101"),
-          piratesBlackPearl:movie.entries.some(item=>String(item.id)==="22")
+          piratesBlackPearl:movie.entries.some(item=>String(item.id)==="22"),
+          genieMakeAWish:tv.entries.some(item=>String(item.id)==="228689"),
+          remarriedEmpress:tv.entries.some(item=>String(item.id)==="279246"),
+          yuYuHakushoLiveAction:tv.entries.some(item=>String(item.id)==="121659")
         },samples:{tv:tv.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language})),
           movie:movie.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language}))}});
       }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Mapping health failed"},{status:503});}
@@ -553,7 +556,7 @@ export default {
           tmdbDetails("tv",70523,env),
           tmdbDetails("movie",98,env),
           tmdbDetails("movie",79,env),
-          Promise.all([99966,96648,93846].map(id=>tmdbDetails("tv",id,env)))
+          Promise.all([99966,96648,93846,228689,279246,121659].map(id=>tmdbDetails("tv",id,env)))
         ]);
         const [dark,gladiator,hero]=await Promise.all([
           hasSpanishDub("tv",{...darkDetails,id:70523},env),
@@ -571,7 +574,7 @@ export default {
           hideAllAges:false,minRuntime:20,ignoreLanguage:false
         },"tv",env);
         const darkReturned=Array.isArray(darkProbe.results)&&darkProbe.results.some(item=>String(item.id)==="70523");
-        const kDramaIds=[99966,96648,93846];
+        const kDramaIds=[99966,96648,93846,228689,279246,121659];
         const kDramaDiagnostics=await Promise.all(kDramaDetails.map(async(details,index)=>{
           const id=kDramaIds[index];
           if(!details) return {id,found:false,eligible:false};
