@@ -718,11 +718,12 @@ export default {
           loadSeriesYonkisCatalogue("tv",env),
           loadSeriesYonkisCatalogue("movie",env)
         ]);
-        const [darkDetails,gladiatorDetails,heroDetails,noTailDetails,kDramaDetails]=await Promise.all([
+        const [darkDetails,gladiatorDetails,heroDetails,noTailDetails,myDemonDetails,kDramaDetails]=await Promise.all([
           tmdbDetails("tv",70523,env),
           tmdbDetails("movie",98,env),
           tmdbDetails("movie",79,env),
           tmdbDetails("tv",270420,env),
+          tmdbDetails("tv",218539,env),
           Promise.all([99966,96648,93846,228689,279246,121659].map(id=>tmdbDetails("tv",id,env)))
         ]);
         const [dark,gladiator,hero]=await Promise.all([
@@ -746,13 +747,31 @@ export default {
           first_air_date:noTailDetails.first_air_date,origin_country:noTailDetails.origin_country,
           seriesyonkisMapped:false,doramasflixMapped:true
         },"tv",env,[],["US","GB","CA","AU","MX","ES","AR","CU"],["en","es"],[],"US",13,99,false,20,false):null;
-        const noTailProbe=await scanSeriesYonkis({
-          params:"sort_by=popularity.desc&first_air_date.gte=2026-01-01&first_air_date.lte=2026-12-31&with_genres=10765&vote_average.gte=6",
-          page:1,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
+        const noTailParams="sort_by=popularity.desc&first_air_date.gte=2026-01-01&first_air_date.lte=2026-12-31&with_genres=10765&vote_average.gte=6";
+        const noTailFirst=await scanSeriesYonkis({params:noTailParams,page:1,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
           languageInclude:["en","es"],languageExclude:[],certCountry:"US",minAgeRating:13,maxAgeRating:99,
-          hideAllAges:false,minRuntime:20,ignoreLanguage:false
-        },"tv",env);
-        const noTailReturned=Array.isArray(noTailProbe.results)&&noTailProbe.results.some(item=>String(item.id)==="270420");
+          hideAllAges:false,minRuntime:20,ignoreLanguage:false},"tv",env);
+        const noTailRows=[...(noTailFirst.results||[])];
+        for(let page=2;page<=Math.min(Number(noTailFirst.total_pages)||1,20)&&!noTailRows.some(item=>String(item.id)==="270420");page++){
+          const next=await scanSeriesYonkis({params:noTailParams,page,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
+            languageInclude:["en","es"],languageExclude:[],certCountry:"US",minAgeRating:13,maxAgeRating:99,
+            hideAllAges:false,minRuntime:20,ignoreLanguage:false},"tv",env);
+          noTailRows.push(...(next.results||[]));
+        }
+        const noTailProbe={...noTailFirst,results:noTailRows};
+        const noTailReturned=noTailRows.some(item=>String(item.id)==="270420");
+        const myDemonParams="sort_by=popularity.desc&first_air_date.gte=2023-01-01&first_air_date.lte=2023-12-31&with_genres=10765&vote_average.gte=6";
+        const myDemonFirst=await scanSeriesYonkis({params:myDemonParams,page:1,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
+          languageInclude:["en","es"],languageExclude:[],certCountry:"US",minAgeRating:13,maxAgeRating:99,
+          hideAllAges:false,minRuntime:20,ignoreLanguage:false},"tv",env);
+        const myDemonRows=[...(myDemonFirst.results||[])];
+        for(let page=2;page<=Math.min(Number(myDemonFirst.total_pages)||1,20)&&!myDemonRows.some(item=>String(item.id)==="218539");page++){
+          const next=await scanSeriesYonkis({params:myDemonParams,page,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
+            languageInclude:["en","es"],languageExclude:[],certCountry:"US",minAgeRating:13,maxAgeRating:99,
+            hideAllAges:false,minRuntime:20,ignoreLanguage:false},"tv",env);
+          myDemonRows.push(...(next.results||[]));
+        }
+        const myDemonReturned=myDemonRows.some(item=>String(item.id)==="218539");
         const kDramaIds=[99966,96648,93846,228689,279246,121659];
         const kDramaDiagnostics=await Promise.all(kDramaDetails.map(async(details,index)=>{
           const id=kDramaIds[index];
@@ -773,6 +792,13 @@ export default {
           noTailEligibility,noTailReturned,noTailProbe:{checks:noTailProbe.seriesYonkisChecks,matches:noTailProbe.seriesYonkisMatches,
             doramasFlixMatches:noTailProbe.doramasFlixMatches,totalPages:noTailProbe.total_pages,totalResults:noTailProbe.total_results,
             resultIds:(noTailProbe.results||[]).map(item=>String(item.id))},
+          myDemonDiagnostics:{found:!!myDemonDetails,language:myDemonDetails?.original_language,
+            genres:(myDemonDetails?.genres||[]).map(g=>({id:g.id,name:g.name})),
+            companies:(myDemonDetails?.production_companies||[]).map(c=>c.name),
+            ratings:(myDemonDetails?.content_ratings?.results||[]).filter(x=>x.iso_3166_1==="US"),
+            runtimeValues:myDemonDetails?await tvEpisodeRuntimeValues(218539,myDemonDetails,env):[]},
+          myDemonProbe:{returned:myDemonReturned,totalPages:myDemonFirst.total_pages,totalResults:myDemonFirst.total_results,
+            resultIds:myDemonRows.map(item=>String(item.id))},
           kDramaDiagnostics,
           darkDiagnostics:{language:darkDetails.original_language,countries:darkDetails.origin_country,
             companies:(darkDetails.production_companies||[]).map(c=>c.name),genres:(darkDetails.genres||[]).map(g=>({id:g.id,name:g.name})),runtimes:darkDetails.episode_run_time,
