@@ -176,12 +176,11 @@ async function hasSpanishDub(media,item,env){
   }
 }
 const detailsCache=new Map();
-// Pace requests within each filter invocation. Avoid a process-global
-// promise semaphore: Cloudflare can cancel a queued invocation, leaving a
-// waiter that will never resume and can permanently consume a shared slot.
-const TMDB_REQUEST_INTERVAL_MS=350;
+// Do not add an artificial per-request delay here. Eligibility checks already
+// use bounded batches, TMDB's own 429/5xx retry policy, and Cloudflare edge
+// caching. A fixed 350 ms sleep multiplied across every detail request made
+// sparse catalogue pages needlessly slow (often by several seconds).
 async function fetchTmdbWithLimit(url,options){
-  await new Promise(resolve=>setTimeout(resolve,TMDB_REQUEST_INTERVAL_MS));
   return fetch(url,options);
 }
 function tmdbRetryDelay(response,attempt){

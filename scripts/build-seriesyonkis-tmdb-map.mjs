@@ -95,7 +95,10 @@ for (const media of ["tv", "movie"]) {
   const mapPath = resolve(ROOT, "tmdb-map-" + media + ".json");
   let previous = { entries: [], unmatched: [] };
   try { previous = JSON.parse(await readFile(mapPath, "utf8")); } catch {}
-  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 4;
+  // Revisit old no-match and ambiguous records after improving the matching
+  // pipeline. Previously these were held for 30 days, so a corrected matcher
+  // could not recover them during ordinary daily refreshes.
+  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 5;
   // Preserve already-resolved IDs across mapper revisions, but discard any
   // prior match that lacks the required release-year evidence.
   previous.entries = (previous.entries || []).filter(item =>
@@ -172,7 +175,7 @@ for (const media of ["tv", "movie"]) {
   });
   const payload = {
     source: "SeriesYonkis sitemap mapped to TMDB",
-    mappingVersion: 4,
+    mappingVersion: 5,
     generatedAt: new Date().toISOString(),
     media,
     snapshotCount: snapshot.entries.length,
