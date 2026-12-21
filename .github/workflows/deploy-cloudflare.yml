@@ -174,7 +174,7 @@ jobs:
             console.log("PASS page " + page + ":", next.ms + "ms", "cache=" + next.cache, "no duplicates");
           }
           const animationParams = new URLSearchParams([...common, ["genreInclude","animation"], ["page","1"]]);
-          const animation = await get("/api/eclipse/tv", animationParams);
+          const animation = await getComplete("/api/eclipse/tv", animationParams, "Animation-filtered TV page 1");
           if (!Array.isArray(animation.body.results) || !animation.body.results.length || animation.body.results.length > 30) throw new Error("Animation filter returned no eligible results or exceeded its page size.");
           const animeLeak = animation.body.results.filter(x =>
             ["ja","zh","ko"].includes(String(x.original_language||"").toLowerCase()) ||
