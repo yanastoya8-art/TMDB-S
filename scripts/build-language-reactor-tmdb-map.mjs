@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+// Resolve source IMDb IDs through the deployed TMDB-S proxy, keeping API credentials in Cloudflare.
+
 const TMDB_PROXY_URL = String(process.env.TMDB_PROXY_URL || "https://tmdb-proxy-s.yana-stoya8.workers.dev").replace(/\/$/, "");
 if (!TMDB_PROXY_URL.startsWith("https://")) throw new Error("TMDB_PROXY_URL must be an HTTPS URL.");
 const ROOT = resolve(process.cwd(), "public/language-reactor");
