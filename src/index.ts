@@ -530,7 +530,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const MAX_CANDIDATES_PER_SHARD=10;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
-  const SINGLE_STREAM_WAVE_SIZE=2;
+  const SINGLE_STREAM_WAVE_SIZE=1;
   // Every non-date sort must use one global TMDB stream. Splitting
   // popularity, rating, vote-count, or title sorting into year shards changes
   // the global order and can leave matching titles undiscovered or duplicate
