@@ -179,6 +179,30 @@ jobs:
           }
           console.log("PASS mapped foreign-language TV browse:", dark.name, dark.original_language);
 
+          // Regression: the combined Fantasy + Science Fiction selection must
+          // retain SeriesYonkis-mapped foreign-language shows across logical
+          // pages, not only when the test narrows the year to one known title.
+          const fantasySciFiParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "1994",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
+            genreInclude: "fantasy,sci-fi", page: "1"
+          });
+          const fantasySciFiPage1 = await getComplete("/api/eclipse/tv", fantasySciFiParams, "Fantasy/Sci-Fi TV page 1");
+          const fantasySciFiPage2Params = new URLSearchParams(fantasySciFiParams);
+          fantasySciFiPage2Params.set("page", "2");
+          const fantasySciFiPage2 = await getComplete("/api/eclipse/tv", fantasySciFiPage2Params, "Fantasy/Sci-Fi TV page 2");
+          const mappedFantasySciFi = [...fantasySciFiPage1.body.results, ...fantasySciFiPage2.body.results]
+            .filter(x => !["en","es"].includes(String(x.original_language || "").toLowerCase()) &&
+              (x.genre_ids || []).includes(10765));
+          if (!mappedFantasySciFi.length) {
+            throw new Error("Fantasy/Sci-Fi browse omitted all qualifying foreign-language SeriesYonkis titles across pages 1-2.");
+          }
+          console.log("PASS Fantasy/Sci-Fi SeriesYonkis results across pages 1-2:",
+            mappedFantasySciFi.map(x => ({id:x.id,name:x.name,language:x.original_language})));
+
           const mappedMovieParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2002", yearTo: "2002",
             minRating: "6", minVotes: "1", minRuntime: "20",
