@@ -6,7 +6,7 @@ on:
     paths-ignore:
       - "public/seriesyonkis/catalogue-*.json"
   workflow_run:
-    workflows: ["Refresh SeriesYonkis catalogue snapshots"]
+    workflows: ["Refresh SeriesYonkis catalogue snapshots", "Refresh DoramasFlix dubbed catalogue"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
