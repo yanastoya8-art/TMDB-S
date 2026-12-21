@@ -237,6 +237,12 @@ for (const media of ["tv", "movie"]) {
             (entry.year && (!year || Math.abs(year - entry.year) > 1))) {
           throw new Error("Manual TMDB ID override failed exact title/year/foreign-language validation for " + entry.title);
         }
+        const external = await tmdbExternalIds(media, manualOverrideId);
+        const returnedImdb = String(external.imdb_id || "").toLowerCase();
+        const sourceImdb = String(entry.imdbId || "").toLowerCase();
+        if (returnedImdb && returnedImdb !== sourceImdb) {
+          throw new Error("Manual TMDB ID override IMDb cross-check failed for " + entry.title);
+        }
         item = details;
         mappingMethod = "verified-manual-tmdb-id";
       } else {
