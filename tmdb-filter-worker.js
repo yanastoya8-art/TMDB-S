@@ -136,14 +136,19 @@ async function scanSeriesYonkis(body,media,env){
     results.push(...batchItems.map((item,index)=>({item,index}))
       .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>{
       const details=detailRows[index]||{};
-      return {...details,...item,
+      // Keep the SeriesYonkis snapshot as an identity/fallback source only.
+      // Fresh TMDB details must win for popularity, rating, dates, language,
+      // origin countries and genres so global sorting and filtering use the
+      // same authoritative values as native TMDB browse results.
+      return {...item,...details,
         title:media==="movie"?(details.title||item.title):undefined,
         name:media==="tv"?(details.name||item.title):undefined,
         original_title:media==="movie"?(details.original_title||item.original_title):undefined,
         original_name:media==="tv"?(details.original_name||item.original_title):undefined,
         release_date:media==="movie"?(details.release_date||item.release_date):undefined,
         first_air_date:media==="tv"?(details.first_air_date||item.release_date):undefined,
-        genre_ids:Array.isArray(item.genre_ids)&&item.genre_ids.length?item.genre_ids:(details.genres||[]).map(genre=>genre.id)
+        genre_ids:Array.isArray(details.genres)?details.genres.map(genre=>genre.id):
+          (Array.isArray(item.genre_ids)?item.genre_ids:[])
       };
     }));
   }
