@@ -251,7 +251,7 @@ jobs:
             genreInclude: "fantasy,sci-fi", page: "1"
           });
           const fantasy2026 = await getComplete("/api/eclipse/tv", fantasy2026Params, "2026 Fantasy/Sci-Fi doramas");
-          const fantasyfantasy2026Ids = new Set(fantasy2026.body.results.map(x => String(x.id)));
+          const fantasy2026Ids = new Set(fantasy2026.body.results.map(x => String(x.id)));
           if (!fantasy2026Ids.has("279246") || !fantasy2026Ids.has("270420")) {
             throw new Error("The Remarried Empress (SeriesYonkis) or No Tail to Tell (DoramasFlix Latino) is missing from the filtered 2026 browse page: " +
               JSON.stringify({ids:[...fantasy2026Ids],doramasFlixMatches:fantasy2026.body.doramasFlixMatches}));
