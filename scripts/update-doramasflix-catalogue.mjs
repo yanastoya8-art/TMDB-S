@@ -93,11 +93,30 @@ for (const language of LANGUAGES) {
     tasks.push({ language, genre: null, tag, url: url.toString() });
   }
 }
+// DoramasFlix paginates each language/genre combination. Fetch every
+// available page instead of silently indexing only the first 24 titles.
+// Stop on an empty page or a page that contributes no new dorama slugs;
+// cap each path defensively so a broken pagination control cannot loop forever.
+const MAX_PAGES_PER_PATH = 40;
 const pages = await mapLimit(tasks, 4, async task => {
-  const html = await fetchPage(task.url);
-  const entries = parseArticles(html, task.language, task.genre, task.tag, task.url);
-  console.log("DoramasFlix", task.language, task.genre || ("tag:" + task.tag), "titles", entries.length);
-  return entries;
+  const collected = new Map();
+  for (let page = 1; page <= MAX_PAGES_PER_PATH; page++) {
+    const url = new URL(task.url);
+    if (page > 1) url.searchParams.set("page", String(page));
+    const html = await fetchPage(url.toString());
+    const entries = parseArticles(html, task.language, task.genre, task.tag, url.toString());
+    let added = 0;
+    for (const entry of entries) {
+      const key = entry.slug + ":" + String(entry.year || "");
+      if (!collected.has(key)) added++;
+      collected.set(key, entry);
+    }
+    console.log("DoramasFlix", task.language, task.genre || ("tag:" + task.tag),
+      "page", page, "titles", entries.length, "new", added);
+    if (!entries.length || added === 0 || entries.length < 24) break;
+    await sleep(150);
+  }
+  return [...collected.values()];
 });
 const byKey = new Map();
 for (const entry of pages.flat()) {
