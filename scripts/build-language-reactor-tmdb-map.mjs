@@ -7,6 +7,12 @@ const TMDB_PROXY_URL = String(process.env.TMDB_PROXY_URL || "https://tmdb-proxy-
 if (!TMDB_PROXY_URL.startsWith("https://")) throw new Error("TMDB_PROXY_URL must be an HTTPS URL.");
 const ROOT = resolve(process.cwd(), "public/language-reactor");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const MANUAL_TMDB_ID_OVERRIDES = {
+  // TMDB search and IMDb find omit this known Netflix miniseries in some
+  // responses; verify its exact title, year, and Swedish language by detail.
+  "tv:tt11564258": 210195
+};
+
 let requestGate = Promise.resolve();
 let nextRequestAt = 0;
 
@@ -217,26 +223,44 @@ for (const media of ["tv", "movie"]) {
   const failures = [];
   await mapLimit(snapshot.entries || [], 8, async entry => {
     try {
-      const data = await tmdbFind(entry.imdbId);
-      const results = media === "tv" ? (data.tv_results || []) : (data.movie_results || []);
-      const exact = results.filter(item => {
-        const language = normalizeLanguage(item.original_language);
-        const date = String((media === "tv" ? item.first_air_date : item.release_date) || "").slice(0, 4);
+      const manualOverrideId = MANUAL_TMDB_ID_OVERRIDES[media + ":" + String(entry.imdbId || "").toLowerCase()];
+      let item = null;
+      let mappingMethod = null;
+      if (manualOverrideId) {
+        const details = await tmdbDetails(media, manualOverrideId);
+        const names = media === "tv" ? [details.name, details.original_name] : [details.title, details.original_title];
+        const exactTitle = names.some(name => normalizeTitle(name) === normalizeTitle(entry.title));
+        const date = String((media === "tv" ? details.first_air_date : details.release_date) || "").slice(0, 4);
         const year = Number(date) || null;
-        return language === normalizeLanguage(entry.original_language) &&
-          (!entry.year || !year || Math.abs(year - entry.year) <= 1);
-      });
-      let item = exact.length === 1 ? exact[0] : null;
-      let mappingMethod = item ? "imdb-find" : null;
-      if (!item) {
-        const fallback = await findByExactTitle(media, entry);
-        if (!fallback) {
-          unmatched.push({ netflixId: entry.netflixId, imdbId: entry.imdbId, title: entry.title, year: entry.year,
-            reason: exact.length ? "ambiguous-imdb-result-and-title-fallback" : "no-matching-imdb-or-exact-title-result" });
-          return;
+        const language = normalizeLanguage(details.original_language);
+        if (!exactTitle || !language || ["en", "es"].includes(language) ||
+            (entry.year && (!year || Math.abs(year - entry.year) > 1))) {
+          throw new Error("Manual TMDB ID override failed exact title/year/foreign-language validation for " + entry.title);
         }
-        item = fallback.item;
-        mappingMethod = fallback.mappingMethod;
+        item = details;
+        mappingMethod = "verified-manual-tmdb-id";
+      } else {
+        const data = await tmdbFind(entry.imdbId);
+        const results = media === "tv" ? (data.tv_results || []) : (data.movie_results || []);
+        const exact = results.filter(item => {
+          const language = normalizeLanguage(item.original_language);
+          const date = String((media === "tv" ? item.first_air_date : item.release_date) || "").slice(0, 4);
+          const year = Number(date) || null;
+          return language === normalizeLanguage(entry.original_language) &&
+            (!entry.year || !year || Math.abs(year - entry.year) <= 1);
+        });
+        item = exact.length === 1 ? exact[0] : null;
+        mappingMethod = item ? "imdb-find" : null;
+        if (!item) {
+          const fallback = await findByExactTitle(media, entry);
+          if (!fallback) {
+            unmatched.push({ netflixId: entry.netflixId, imdbId: entry.imdbId, title: entry.title, year: entry.year,
+              reason: exact.length ? "ambiguous-imdb-result-and-title-fallback" : "no-matching-imdb-or-exact-title-result" });
+            return;
+          }
+          item = fallback.item;
+          mappingMethod = fallback.mappingMethod;
+        }
       }
       const id = Number(item.id);
       if (!Number.isSafeInteger(id) || id <= 0) {
@@ -278,7 +302,7 @@ for (const media of ["tv", "movie"]) {
   }, {});
   const payload = {
     source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB detail-language verification",
-    mappingVersion: 5,
+    mappingVersion: 6,
     mappingMethodCounts,
     generatedAt: new Date().toISOString(),
     country: "ES",
