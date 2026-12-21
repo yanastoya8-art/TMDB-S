@@ -492,7 +492,7 @@ export default {
           walkTheLine:movie.entries.some(item=>String(item.id)==="69"),
           marsAttacks:movie.entries.some(item=>String(item.id)==="75"),
           leonProfessional:movie.entries.some(item=>String(item.id)==="101"),
-          warOfTheWorlds:movie.entries.some(item=>String(item.id)==="74")
+          piratesBlackPearl:movie.entries.some(item=>String(item.id)==="22")
         },samples:{tv:tv.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language})),
           movie:movie.entries.slice(0,5).map(item=>({id:item.id,title:item.title,year:item.year,language:item.original_language}))}});
       }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Mapping health failed"},{status:503});}
@@ -535,9 +535,16 @@ export default {
           ...darkDetails,id:70523,genre_ids:(darkDetails.genres||[]).map(g=>g.id),
           first_air_date:darkDetails.first_air_date,origin_country:darkDetails.origin_country,seriesyonkisMapped:true
         },"tv",env,[],["US","GB","CA","AU","MX","ES","AR","CU"],["en","es"],[],"US",13,99,false,20,false);
+        const darkProbe=await scanSeriesYonkis({
+          params:"sort_by=first_air_date.asc&first_air_date.gte=2017-12-01&first_air_date.lte=2017-12-01&vote_average.gte=6",
+          page:1,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
+          languageInclude:["en","es"],languageExclude:[],certCountry:"US",minAgeRating:13,maxAgeRating:99,
+          hideAllAges:false,minRuntime:20,ignoreLanguage:false
+        },"tv",env);
+        const darkReturned=Array.isArray(darkProbe.results)&&darkProbe.results.some(item=>String(item.id)==="70523");
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
           knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
-          darkEligibility,darkDiagnostics:{language:darkDetails.original_language,countries:darkDetails.origin_country,
+          darkEligibility,darkReturned,darkProbeCount:darkProbe.results?.length||0,darkDiagnostics:{language:darkDetails.original_language,countries:darkDetails.origin_country,
             companies:(darkDetails.production_companies||[]).map(c=>c.name),genres:(darkDetails.genres||[]).map(g=>({id:g.id,name:g.name})),runtimes:darkDetails.episode_run_time,
             ratings:(darkDetails.content_ratings?.results||[]).filter(x=>["US","DE"].includes(x.iso_3166_1))},
           samples:{tv:tv.slice(0,12).map(x=>x.normalized),movies:movie.slice(0,12).map(x=>x.normalized)}});
