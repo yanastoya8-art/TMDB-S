@@ -389,7 +389,7 @@ export function passesCertificationFloor(entries,minAgeRating=13,maxAgeRating=99
 // market before considering other TMDB markets. This keeps imported foreign
 // titles (for example, a German show with a verified Spanish dub) age-checkable
 // without silently treating a missing Canadian/Spanish rating as 13+.
-export function preferredCertificationEntries(media,details){
+export function preferredCertificationEntries(media,details,certCountry="US"){
   const entriesFor=(country)=>{
     if(media==="tv"){
       return (details?.content_ratings?.results||[])
@@ -406,10 +406,11 @@ export function preferredCertificationEntries(media,details){
   const availableCountries=media==="tv"
     ?(details?.content_ratings?.results||[]).map(entry=>entry?.iso_3166_1)
     :(details?.release_dates?.results||[]).map(entry=>entry?.iso_3166_1);
-  // Certification priority: Canada, Spain, then the requested Asian/Turkish
-  // fallback markets. Only use a later market when earlier markets have no
-  // recognized rating; an unknown label never silently passes the age floor.
-  const countries=[...new Set(["CA","ES","KR","TR","JP","CN",...originCountries,...availableCountries]
+  // The explicitly selected certification market is authoritative. When it
+  // has no recognized rating, fall back to CA/ES and then the requested Asian
+  // and Turkish markets before checking the title's own origin markets.
+  // Never substitute a different market merely because its rating is lower.
+  const countries=[...new Set([certCountry,"CA","ES","KR","TR","JP","CN",...originCountries,...availableCountries]
     .map(country=>String(country||"").toUpperCase()).filter(Boolean))];
   for(const country of countries){
     const entries=entriesFor(country);
@@ -470,7 +471,7 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     const nativeAllowed=!!ignoreLanguage||(included.includes(origin)&&!excluded.includes(origin));
     const originInPreferredCountry=countries.some(c=>preferredCountries.includes(c));
     const countryAllowed=media!=="tv"||!!ignoreLanguage||!preferredCountries.length||originInPreferredCountry||spanishAudio;
-    const ratingEntries=preferredCertificationEntries(media,details);
+    const ratingEntries=preferredCertificationEntries(media,details,certCountry);
     const ageAllowed=passesCertificationFloor(ratingEntries,minAgeRating,maxAgeRating,hideAllAges);
     const isOfficial=tmdbOfficial||seriesYonkisMatched, anime=isAnime(item,details,media);
     const otherwiseEligible=isOfficial&&!anime&&!countryBlocked&&countryAllowed&&(nativeAllowed||spanishAudio)&&ageAllowed;
