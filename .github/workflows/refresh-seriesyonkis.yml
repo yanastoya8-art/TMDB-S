@@ -9,8 +9,6 @@ on:
     paths:
       - "scripts/update-seriesyonkis-catalogue.mjs"
       - "scripts/build-seriesyonkis-tmdb-map.mjs"
-      - "tmdb-filter-worker.js"
-      - "wrangler-filter.toml"
 
 permissions:
   contents: write
