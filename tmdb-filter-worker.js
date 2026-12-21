@@ -583,10 +583,11 @@ export default {
           loadSeriesYonkisCatalogue("tv",env),
           loadSeriesYonkisCatalogue("movie",env)
         ]);
-        const [darkDetails,gladiatorDetails,heroDetails,kDramaDetails]=await Promise.all([
+        const [darkDetails,gladiatorDetails,heroDetails,noTailDetails,kDramaDetails]=await Promise.all([
           tmdbDetails("tv",70523,env),
           tmdbDetails("movie",98,env),
           tmdbDetails("movie",79,env),
+          tmdbDetails("tv",270420,env),
           Promise.all([99966,96648,93846,228689,279246,121659].map(id=>tmdbDetails("tv",id,env)))
         ]);
         const [dark,gladiator,hero]=await Promise.all([
@@ -605,6 +606,18 @@ export default {
           hideAllAges:false,minRuntime:20,ignoreLanguage:false
         },"tv",env);
         const darkReturned=Array.isArray(darkProbe.results)&&darkProbe.results.some(item=>String(item.id)==="70523");
+        const noTailEligibility=noTailDetails?await evaluate({
+          ...noTailDetails,id:270420,genre_ids:(noTailDetails.genres||[]).map(g=>g.id),
+          first_air_date:noTailDetails.first_air_date,origin_country:noTailDetails.origin_country,
+          seriesyonkisMapped:false,doramasflixMapped:true
+        },"tv",env,[],["US","GB","CA","AU","MX","ES","AR","CU"],["en","es"],[],"US",13,99,false,20,false):null;
+        const noTailProbe=await scanSeriesYonkis({
+          params:"sort_by=popularity.desc&first_air_date.gte=2026-01-01&first_air_date.lte=2026-12-31&with_genres=10765&vote_average.gte=6",
+          page:1,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
+          languageInclude:["en","es"],languageExclude:[],certCountry:"US",minAgeRating:13,maxAgeRating:99,
+          hideAllAges:false,minRuntime:20,ignoreLanguage:false
+        },"tv",env);
+        const noTailReturned=Array.isArray(noTailProbe.results)&&noTailProbe.results.some(item=>String(item.id)==="270420");
         const kDramaIds=[99966,96648,93846,228689,279246,121659];
         const kDramaDiagnostics=await Promise.all(kDramaDetails.map(async(details,index)=>{
           const id=kDramaIds[index];
@@ -622,6 +635,9 @@ export default {
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
           knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
           darkEligibility,darkReturned,darkProbeCount:darkProbe.results?.length||0,
+          noTailEligibility,noTailReturned,noTailProbe:{checks:noTailProbe.seriesYonkisChecks,matches:noTailProbe.seriesYonkisMatches,
+            doramasFlixMatches:noTailProbe.doramasFlixMatches,totalPages:noTailProbe.total_pages,totalResults:noTailProbe.total_results,
+            resultIds:(noTailProbe.results||[]).map(item=>String(item.id))},
           kDramaDiagnostics,
           darkDiagnostics:{language:darkDetails.original_language,countries:darkDetails.origin_country,
             companies:(darkDetails.production_companies||[]).map(c=>c.name),genres:(darkDetails.genres||[]).map(g=>({id:g.id,name:g.name})),runtimes:darkDetails.episode_run_time,
