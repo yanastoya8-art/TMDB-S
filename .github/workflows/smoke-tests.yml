@@ -620,6 +620,15 @@ jobs:
               throw new Error("Language Reactor " + media + " mapping included native English/Spanish or has no sample: " + JSON.stringify(samples));
             }
           }
+          if (!body.knownMatches?.theGloryTv || !body.knownMatches?.thePlaylistTv) {
+            throw new Error("Language Reactor exact-title fallback did not recover The Glory and The Playlist: " +
+              JSON.stringify({theGloryTv:body.knownMatches?.theGloryTv,thePlaylistTv:body.knownMatches?.thePlaylistTv,
+                tvMappingMethods:body.counts?.tv?.mappingMethodCounts}));
+          }
+          console.log("PASS Language Reactor fallback title matches:", JSON.stringify({
+            theGloryTv:body.knownMatches.theGloryTv,thePlaylistTv:body.knownMatches.thePlaylistTv,
+            tvMappingMethods:body.counts.tv.mappingMethodCounts
+          }));
           console.log("PASS Language Reactor Spanish-dub catalogues:", JSON.stringify(body.counts));
           console.log("Foreign-language TV samples:", JSON.stringify(body.samples.tv.slice(0, 5)));
           console.log("Foreign-language movie samples:", JSON.stringify(body.samples.movie.slice(0, 5)));
