@@ -636,13 +636,14 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     // country streams, scan one page per country to preserve balanced coverage.
     const singleStream=active.length===1;
     const remainingBudget=MAX_SCAN_SHARDS_PER_INVOCATION-shardsScannedThisRequest;
+    const singleStreamHasPartialPage=singleStream&&Math.max(0,Number(active[0].offset||0))>0;
     const jobCount=singleStream
-      ? Math.min(SINGLE_STREAM_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1)
+      ? (singleStreamHasPartialPage?1:Math.min(SINGLE_STREAM_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1))
       : Math.min(remainingBudget,active.length);
     const jobs=Array.from({length:Math.max(1,jobCount)},(_,i)=>{
       const cursor=singleStream?active[0]:active[(countryWaveOffset+i)%active.length];
       const first=cursor.page+(singleStream?i:0);
-      return {cursor,pages:[first],offset:singleStream?0:Math.max(0,Number(cursor.offset||0))};
+      return {cursor,pages:[first],offset:singleStream?Math.max(0,Number(cursor.offset||0)):Math.max(0,Number(cursor.offset||0))};
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
@@ -676,7 +677,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         shardsScanned++;
         shardsScannedThisRequest++;
       }
-      if(entry.cursor.source==="seriesyonkis" || singleStream){
+      if(entry.cursor.source==="seriesyonkis" || (singleStream && entry.offset===0 && entry.cursor.offset===0 && MAX_CANDIDATES_PER_SHARD>=20)){
         entry.cursor.page=entry.pages[entry.pages.length-1]+1;
         entry.cursor.offset=0;
       }else{
