@@ -79,6 +79,22 @@ async function mapLimit(items, limit, callback) {
   }));
   return output;
 }
+const DORAMASFLIX_TMDB_TV_GENRES = {
+  drama:18, fantasia:10765, fantasy:10765, "ciencia-ficcion":10765,
+  misterio:9648, mystery:9648, animacion:16, animation:16,
+  crimen:80, crime:80, accion:10759, action:10759, aventura:10759,
+  adventure:10759, comedia:35, comedy:35, familia:10751, family:10751,
+  kids:10762, war:10768, politics:10768, politica:10768,
+  western:37, soap:10766, documentary:99, documental:99,
+  news:10763, reality:10764, talk:10767
+};
+function sourceGenreIds(slugs) {
+  return [...new Set((Array.isArray(slugs)?slugs:[]).map(value =>
+    String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"")
+      .trim().toLowerCase().replace(/[_\\s]+/g,"-")
+  ).map(slug => DORAMASFLIX_TMDB_TV_GENRES[slug]).filter(Number.isInteger))];
+}
+
 const catalogue = JSON.parse(await readFile(CATALOGUE_PATH, "utf8"));
 const seriesMap = JSON.parse(await readFile(SERIESYONKIS_PATH, "utf8"));
 let previous = { entries: [] };
@@ -173,6 +189,7 @@ for (const entry of candidates) {
     original_language: details.original_language || "",
     origin_country: details.origin_country || [],
     genre_ids: (details.genres || []).map(x => Number(x.id)).filter(Number.isFinite),
+    source_genre_ids: sourceGenreIds(entry.genreSlugs),
     vote_average: Number(details.vote_average || 0),
     vote_count: Number(details.vote_count || 0),
     popularity: Number(details.popularity || 0),
@@ -188,7 +205,10 @@ for (const entry of candidates) {
     mappedById.set(String(item.id), item);
   }
 }
-const entries = [...mappedById.values()].sort((a, b) =>
+const entries = [...mappedById.values()].map(item => ({
+  ...item,
+  source_genre_ids: sourceGenreIds(item.genreSlugs)
+})).sort((a, b) =>
   Number(b.popularity || 0) - Number(a.popularity || 0) || a.title.localeCompare(b.title));
 const payload = {
   source: "DoramasFlix",
