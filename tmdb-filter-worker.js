@@ -215,12 +215,12 @@ async function scanSeriesYonkis(body,media,env){
     const date=String(item.release_date||"");
     if(minDate&&date<minDate) return false;
     if(maxDate&&date>maxDate) return false;
-    // Use TMDB genre IDs from the matched snapshot as a coarse prefilter so
-    // fantasy doramas are not buried behind dozens of unrelated map pages.
-    // Unknown genre metadata is retained and authoritatively verified below.
-    const cachedGenres=[...(Array.isArray(item.genre_ids)?item.genre_ids.map(String):[]),
-      ...doramasFlixSourceGenreIds(item).map(String)];
-    if(includeGenres.length&&cachedGenres.length&&!includeGenres.some(id=>cachedGenres.includes(id))) return false;
+    // Do not reject mapped titles from the snapshot's genre_ids here.
+    // Search-result genre_ids are often incomplete (for example, My Demon is
+    // returned as Drama/Comedy while its full TMDB details also classify it as
+    // Sci-Fi & Fantasy). The authoritative include/exclude check below runs
+    // against full TMDB details for every mapped candidate, so filtering on
+    // this partial snapshot would silently hide valid dubbed titles.
     return true;
   });
   const unique=[...new Map(candidates.map(item=>[String(item.id),item])).values()];
