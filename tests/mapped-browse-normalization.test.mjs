@@ -139,3 +139,25 @@ test("uses valid snapshot fallbacks and drops malformed optional values", () => 
   assert.deepEqual(result.genre_ids, [18]);
   assert.equal("seasons" in result, false);
 });
+
+import { doramasFlixSourceGenreIds } from "../tmdb-filter-worker.js";
+
+test("uses DoramasFlix fantasy classification as mapped-title eligibility metadata", () => {
+  for (const id of [278927, 240442]) {
+    assert.deepEqual(doramasFlixSourceGenreIds({
+      id, doramasflixMapped: true, genreSlugs: ["fantasia"]
+    }), [10765]);
+  }
+});
+
+test("does not apply DoramasFlix source genres to non-DoramasFlix rows", () => {
+  assert.deepEqual(doramasFlixSourceGenreIds({
+    id: 278927, seriesyonkisMapped: true, genreSlugs: ["fantasia"]
+  }), []);
+});
+
+test("supports mixed source genres so excluded categories can still override includes", () => {
+  assert.deepEqual(doramasFlixSourceGenreIds({
+    doramasflixMapped: true, genreSlugs: ["fantasia", "drama"]
+  }), [10765, 18]);
+});
