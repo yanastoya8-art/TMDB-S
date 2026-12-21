@@ -28,12 +28,12 @@ function similarity(a, b) {
   return Math.max(dice, 1 - previous[b.length] / Math.max(a.length, b.length));
 }
 let nextRequestAt = 0;
-async function tmdbSearch(media, entry) {
+async function tmdbSearch(media, entry, page = 1, useYear = true) {
   const wait = Math.max(0, nextRequestAt - Date.now());
   nextRequestAt = Math.max(Date.now(), nextRequestAt) + 300;
   if (wait) await sleep(wait);
-  const params = new URLSearchParams({ api_key: API_KEY, query: entry.normalized, language: "es-ES", include_adult: "false", page: "1" });
-  if (entry.year) params.set(media === "movie" ? "year" : "first_air_date_year", String(entry.year));
+  const params = new URLSearchParams({ api_key: API_KEY, query: entry.normalized, language: "es-ES", include_adult: "false", page: String(page) });
+  if (useYear && entry.year) params.set(media === "movie" ? "year" : "first_air_date_year", String(entry.year));
   let lastError;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
@@ -98,7 +98,7 @@ for (const media of ["tv", "movie"]) {
   // Revisit old no-match and ambiguous records after improving the matching
   // pipeline. Previously these were held for 30 days, so a corrected matcher
   // could not recover them during ordinary daily refreshes.
-  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 5;
+  const retryAllUnmatched = Number(previous.mappingVersion || 0) < 6;
   // Preserve already-resolved IDs across mapper revisions, but discard any
   // prior match that lacks the required release-year evidence.
   previous.entries = (previous.entries || []).filter(item =>
@@ -115,7 +115,7 @@ for (const media of ["tv", "movie"]) {
     (retryAllUnmatched || !unmatched.has(entry.key) || unmatched.get(entry.key)?.reason === "request-failed" || Date.now() - Number(unmatched.get(entry.key).attemptedAt || 0) > 30 * 86400000));
   console.log(media, "snapshot", snapshot.entries.length, "already mapped", mapped.size, "to map", todo.length);
   const failed = await mapLimit(todo, 6, async entry => {
-    const data = await tmdbSearch(media, entry);
+    const data = await tmdbSearch(media, entry, 1, true);
     const dateField = media === "movie" ? "release_date" : "first_air_date";
     const titleFields = media === "movie" ? ["title", "original_title"] : ["name", "original_name"];
     const yearCandidates = (data.results || []).map(item => {
@@ -129,15 +129,38 @@ for (const media of ["tv", "movie"]) {
     // A localized SeriesYonkis title can differ completely from TMDB's
     // display/original title (e.g. Gladiador -> Gladiator). Verify it against
     // TMDB's official alternative-title records, never by year alone.
-    const direct = yearCandidates.filter(candidate => candidate.titleScore >= 0.9);
+    let searchCandidates = yearCandidates;
+    // The localized SeriesYonkis name is sometimes not TMDB's primary
+    // localized title. Expand the TMDB search only when the first query
+    // cannot confidently identify a title, including pages beyond page one.
+    if (!searchCandidates.some(candidate => candidate.titleScore >= 0.9)) {
+      const expanded = [];
+      for (const [page, useYear] of [[2, true], [3, true], [1, false], [2, false]]) {
+        const extra = await tmdbSearch(media, entry, page, useYear);
+        expanded.push(...(extra.results || []));
+      }
+      const byId = new Map([...searchCandidates.map(candidate => [String(candidate.item.id), candidate.item]),
+        ...expanded.map(item => [String(item.id), item])]);
+      searchCandidates = [...byId.values()].map(item => {
+        const titleScore = Math.max(...titleFields.map(field => similarity(entry.normalized, normalize(item[field]))));
+        const year = Number(String(item[dateField] || "").slice(0, 4)) || null;
+        return { item, titleScore, year, yearDelta: entry.year ? (year ? Math.abs(entry.year - year) : 999) : 0 };
+      }).filter(candidate => candidate.yearDelta <= 1);
+    }
+    const direct = searchCandidates.filter(candidate => candidate.titleScore >= 0.9);
     const aliasMatches = [];
     const altTitleFailures = [];
-    for (const candidate of (direct.length ? [] : yearCandidates.filter(candidate => candidate.titleScore >= 0.5).slice(0, 2))) {
+    // Search result titles may be entirely different from the Spanish
+    // catalogue alias (e.g. "Mars Attacks!" / "Marcianos al ataque").
+    // Verify a wider shortlist against TMDB's official alternative-title list.
+    for (const candidate of (direct.length ? [] : [...searchCandidates]
+      .sort((a, b) => Number(b.item.popularity || 0) - Number(a.item.popularity || 0))
+      .slice(0, 8))) {
       try {
         const alternatives = await tmdbAlternativeTitles(media, candidate.item.id);
         const aliasScore = Math.max(0, ...alternatives.map(value =>
           similarity(entry.normalized, normalize(value.title || value.name || ""))));
-        if (aliasScore >= 0.95) aliasMatches.push({ ...candidate, titleScore: Math.max(candidate.titleScore, aliasScore), matchedAlternativeTitle: true });
+        if (aliasScore >= 0.90) aliasMatches.push({ ...candidate, titleScore: Math.max(candidate.titleScore, aliasScore), matchedAlternativeTitle: true });
       } catch (error) {
         altTitleFailures.push(error);
       }
@@ -175,7 +198,7 @@ for (const media of ["tv", "movie"]) {
   });
   const payload = {
     source: "SeriesYonkis sitemap mapped to TMDB",
-    mappingVersion: 5,
+    mappingVersion: 6,
     generatedAt: new Date().toISOString(),
     media,
     snapshotCount: snapshot.entries.length,
