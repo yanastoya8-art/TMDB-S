@@ -128,6 +128,25 @@ export function normalizeMappedBrowseResult(item,details,media){
   if(snapshot.doramasflixMapped===true) result.doramasflixMapped=true;
   return Object.fromEntries(Object.entries(result).filter(([,value])=>value!==undefined));
 }
+// DoramasFlix's genre slugs describe the catalogue's source classification.
+ // TMDB sometimes labels the same fantasy dorama only as Drama, so use these
+ // trusted source genres for mapped-title eligibility without rewriting the
+ // TMDB genre_ids returned to the app.
+export function doramasFlixSourceGenreIds(item){
+  if(item?.doramasflixMapped!==true) return [];
+  const aliases={
+    fantasia:10765,fantasy:10765,"ciencia-ficcion":10765,"ciencia ficcion":10765,
+    accion:10759,action:10759,aventura:10759,adventure:10759,
+    comedia:35,comedy:35,drama:18,crimen:80,crime:80,
+    misterio:9648,mystery:9648,romance:10749,terror:27,horror:27,
+    animacion:16,animation:16,familia:10751,family:10751,
+    documental:99,documentary:99,western:37
+  };
+  const slugs=Array.isArray(item.genreSlugs)?item.genreSlugs:[];
+  return [...new Set(slugs.map(value=>String(value||"").trim().toLowerCase()
+    .normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[_\\s]+/g,"-"))
+    .map(slug=>aliases[slug]??aliases[slug.replace(/-/g," ")]).filter(id=>Number.isInteger(id)&&id>0))];
+}
 function seriesYonkisSortValue(item,field,media){
   if(field==="primary_release_date"||field==="release_date") return String(item.release_date||"");
   if(field==="first_air_date") return String(item.first_air_date||item.release_date||"");
@@ -168,7 +187,8 @@ async function scanSeriesYonkis(body,media,env){
     // Use TMDB genre IDs from the matched snapshot as a coarse prefilter so
     // fantasy doramas are not buried behind dozens of unrelated map pages.
     // Unknown genre metadata is retained and authoritatively verified below.
-    const cachedGenres=Array.isArray(item.genre_ids)?item.genre_ids.map(String):[];
+    const cachedGenres=[...(Array.isArray(item.genre_ids)?item.genre_ids.map(String):[]),
+      ...doramasFlixSourceGenreIds(item).map(String)];
     if(includeGenres.length&&cachedGenres.length&&!includeGenres.some(id=>cachedGenres.includes(id))) return false;
     return true;
   });
@@ -207,10 +227,11 @@ async function scanSeriesYonkis(body,media,env){
       if(!details) return false;
       const rating=Number(details.vote_average??item.vote_average??0);
       if(rating<minRating) return false;
-      const genres=(Array.isArray(details.genres)?details.genres.map(genre=>String(genre.id)):
+      const tmdbGenres=(Array.isArray(details.genres)?details.genres.map(genre=>String(genre.id)):
         Array.isArray(item.genre_ids)?item.genre_ids.map(String):[]);
+      const genres=[...new Set([...tmdbGenres,...doramasFlixSourceGenreIds(item).map(String)])];
       // Include selections use OR semantics, while any excluded genre always
-      // wins, including when a title also matches an included genre.
+      // wins, including when a title also matches an included/source genre.
       if(includeGenres.length&&!includeGenres.some(id=>genres.includes(id))) return false;
       if(excludeGenres.some(id=>genres.includes(id))) return false;
       return true;
