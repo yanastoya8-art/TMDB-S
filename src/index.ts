@@ -530,7 +530,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const MAX_CANDIDATES_PER_SHARD=20;
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
-  const SINGLE_STREAM_WAVE_SIZE=1;
+  const SINGLE_STREAM_WAVE_SIZE=4;
   // Every non-date sort must use one global TMDB stream. Splitting
   // popularity, rating, vote-count, or title sorting into year shards changes
   // the global order and can leave matching titles undiscovered or duplicate
@@ -547,7 +547,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // pages on high-rated titles from unselected markets before finding enough
   // eligible results. Keep one independently paginated stream per selected
   // market, then merge and globally sort the verified results.
-  const scanCountries:string[]=media==="tv"&&countryInclude.length?countryInclude:[""];
+  // Date sorts need only one globally ordered stream: the filter worker applies
+  // countryInclude to each title locally, avoiding eight redundant country
+  // streams that otherwise each scan hundreds of recent titles before their
+  // boundaries fall behind the global page cutoff. Popularity/rating sorts
+  // retain per-country streams because an unscoped stream can be dominated by
+  // unselected markets.
+  const scanCountries:string[]=media==="tv"&&countryInclude.length&&initialSortField!==dateSortField?countryInclude:[""];
   const cursors=seed?.cursors || [
     ...scanYears.flatMap(year=>scanCountries.map(country=>({
     country,year,page:1,offset:0,totalPages:MAX_TMDB_PAGES_PER_YEAR,totalResults:0,
