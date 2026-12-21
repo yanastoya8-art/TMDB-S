@@ -202,6 +202,7 @@ for (const media of ["tv", "movie"]) {
   };
   await writeFile(resolve(ROOT, "tmdb-map-" + media + ".json"), JSON.stringify(payload));
   console.log("Saved Language Reactor", media, "TMDB map:", payload.mappedCount, "mapped;", payload.unmatchedCount, "unmatched;", payload.requestFailureCount, "request failures");
+  if (failures.length) console.log("Language Reactor TMDB request failure samples:", JSON.stringify(failures.slice(0, 8)));
   if (!payload.mappedCount) throw new Error("Language Reactor " + media + " produced no TMDB mappings.");
   if (failures.length) throw new Error("Language Reactor " + media + " mapping had " + failures.length + " transient TMDB request failures.");
 }
