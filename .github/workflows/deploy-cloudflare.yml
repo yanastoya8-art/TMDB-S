@@ -81,6 +81,7 @@ jobs:
       - name: Set TMDB API key for catalogue Worker
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           for attempt in 1 2 3 4 5; do
             if printf '%s' "$TMDB_API_KEY" | npx wrangler secret put TMDB_API_KEY; then
