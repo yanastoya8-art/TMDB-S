@@ -549,10 +549,11 @@ export default {
           loadSeriesYonkisCatalogue("tv",env),
           loadSeriesYonkisCatalogue("movie",env)
         ]);
-        const [darkDetails,gladiatorDetails,heroDetails]=await Promise.all([
+        const [darkDetails,gladiatorDetails,heroDetails,kDramaDetails]=await Promise.all([
           tmdbDetails("tv",70523,env),
           tmdbDetails("movie",98,env),
-          tmdbDetails("movie",79,env)
+          tmdbDetails("movie",79,env),
+          Promise.all([99966,96648,93846].map(id=>tmdbDetails("tv",id,env)))
         ]);
         const [dark,gladiator,hero]=await Promise.all([
           hasSpanishDub("tv",{...darkDetails,id:70523},env),
@@ -570,9 +571,25 @@ export default {
           hideAllAges:false,minRuntime:20,ignoreLanguage:false
         },"tv",env);
         const darkReturned=Array.isArray(darkProbe.results)&&darkProbe.results.some(item=>String(item.id)==="70523");
+        const kDramaIds=[99966,96648,93846];
+        const kDramaDiagnostics=await Promise.all(kDramaDetails.map(async(details,index)=>{
+          const id=kDramaIds[index];
+          if(!details) return {id,found:false,eligible:false};
+          const eligibility=await evaluate({...details,id,genre_ids:(details.genres||[]).map(g=>g.id),
+            first_air_date:details.first_air_date,origin_country:details.origin_country,seriesyonkisMapped:true},
+            "tv",env,[],["US","GB","CA","AU","MX","ES","AR","CU"],["en","es"],[],"US",13,99,false,20,false);
+          const ratingEntries=preferredCertificationEntries("tv",details,"US");
+          const runtimeValues=await tvEpisodeRuntimeValues(id,details,env);
+          return {id,name:details.name,found:true,eligible:eligibility.eligible,reason:eligibility.rejectionReason||null,
+            ratingEntries,ageAllowed:passesCertificationFloor(ratingEntries,13,99,false),runtimeValues,
+            genres:(details.genres||[]).map(g=>g.id),language:details.original_language,countries:details.origin_country,
+            companies:(details.production_companies||[]).map(c=>c.name)};
+        }));
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
           knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
-          darkEligibility,darkReturned,darkProbeCount:darkProbe.results?.length||0,darkDiagnostics:{language:darkDetails.original_language,countries:darkDetails.origin_country,
+          darkEligibility,darkReturned,darkProbeCount:darkProbe.results?.length||0,
+          kDramaDiagnostics,
+          darkDiagnostics:{language:darkDetails.original_language,countries:darkDetails.origin_country,
             companies:(darkDetails.production_companies||[]).map(c=>c.name),genres:(darkDetails.genres||[]).map(g=>({id:g.id,name:g.name})),runtimes:darkDetails.episode_run_time,
             ratings:(darkDetails.content_ratings?.results||[]).filter(x=>["US","DE"].includes(x.iso_3166_1))},
           samples:{tv:tv.slice(0,12).map(x=>x.normalized),movies:movie.slice(0,12).map(x=>x.normalized)}});
