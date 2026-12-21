@@ -208,7 +208,7 @@ await mkdir(dirname(OUT), { recursive: true });
 await writeFile(OUT, JSON.stringify(payload));
 console.log("DoramasFlix TMDB map:", JSON.stringify({
   catalogue: candidates.length, mapped: entries.length, unmatched: unmatched.length,
-  skippedAlreadySeriesYonkis, reused, searched
+  skippedAlreadySeriesYonkis: skippedSeriesYonkis, reused, searched
 }));
 if (!entries.some(x => String(x.id) === "270420")) {
   throw new Error("DoramasFlix's Latino fantasy filter did not map No Tail to Tell (TMDB 270420).");
