@@ -90,8 +90,8 @@ const DORAMASFLIX_TMDB_TV_GENRES = {
 };
 function sourceGenreIds(slugs) {
   return [...new Set((Array.isArray(slugs)?slugs:[]).map(value =>
-    String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"")
-      .trim().toLowerCase().replace(/[_\\s]+/g,"-")
+    String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+      .trim().toLowerCase().replace(/[_\s]+/g,"-")
   ).map(slug => DORAMASFLIX_TMDB_TV_GENRES[slug]).filter(Number.isInteger))];
 }
 
