@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Run mapped browse regression tests
+        run: node --test tests/mapped-browse-normalization.test.mjs
       - name: Deploy batched filter subworker
         uses: cloudflare/wrangler-action@v3
         with:
