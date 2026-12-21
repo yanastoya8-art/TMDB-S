@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v97-seriesyonkis-remap";
+const CACHE_VERSION = "catalogue-v98-seriesyonkis-native-language-bypass";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -692,9 +692,19 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const wave=await Promise.all(jobs.map(async job=>{
       const payload={media,params:p.toString(),
         countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming};
+      // The SeriesYonkis stream is specifically the fallback for titles whose
+      // original language is NOT English/Spanish. Reusing Discover's
+      // with_original_language=en|es parameter here silently filters out the
+      // very foreign-language titles that the mapping stream is meant to add.
+      // Keep languageInclude/languageExclude in the payload: the filter worker
+      // still needs them to enforce the Spanish-dub availability gate. Remove
+      // only TMDB's native-language query constraint for this mapped stream.
+      const seriesYonkisPayload = job.cursor.source==="seriesyonkis"
+        ? {...payload,params:(()=>{const mappedParams=new URLSearchParams(payload.params);mappedParams.delete("with_original_language");return mappedParams.toString();})()}
+        : payload;
       const data=job.cursor.source==="seriesyonkis"
-        ? await scanSeriesYonkisShard(env!,payload,job.pages[0])
-        : await scanShard(env!,{...payload,country:job.cursor.country,year:job.cursor.year},job.pages,job.offset,job.cursor.source==="seriesyonkis"?20:MAX_CANDIDATES_PER_SHARD);
+        ? await scanSeriesYonkisShard(env!,seriesYonkisPayload,job.pages[0])
+        : await scanShard(env!,{...payload,country:job.cursor.country,year:job.cursor.year},job.pages,job.offset,MAX_CANDIDATES_PER_SHARD);
       return {cursor:job.cursor,pages:job.pages,offset:job.offset,data};
     }));
     for(const entry of wave) {
