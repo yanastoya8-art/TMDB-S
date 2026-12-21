@@ -8,9 +8,10 @@ if (!TMDB_PROXY_URL.startsWith("https://")) throw new Error("TMDB_PROXY_URL must
 const ROOT = resolve(process.cwd(), "public/language-reactor");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const MANUAL_TMDB_ID_OVERRIDES = {
-  // TMDB search and IMDb find omit this known Netflix miniseries in some
-  // responses; verify its exact title, year, and Swedish language by detail.
-  "tv:tt11564258": 210195
+  // TMDB search and IMDb find omit this Netflix miniseries in some responses.
+  // Netflix identifies Swedish as its original audio; verify title/year and
+  // IMDb ID against TMDB, then correct the TMDB language tag for this one title.
+  "tv:tt11564258": { id: 210195, originalLanguage: "sv" }
 };
 
 let requestGate = Promise.resolve();
@@ -223,28 +224,32 @@ for (const media of ["tv", "movie"]) {
   const failures = [];
   await mapLimit(snapshot.entries || [], 8, async entry => {
     try {
-      const manualOverrideId = MANUAL_TMDB_ID_OVERRIDES[media + ":" + String(entry.imdbId || "").toLowerCase()];
+      const manualOverride = MANUAL_TMDB_ID_OVERRIDES[media + ":" + String(entry.imdbId || "").toLowerCase()];
       let item = null;
       let mappingMethod = null;
-      if (manualOverrideId) {
-        const details = await tmdbDetails(media, manualOverrideId);
+      if (manualOverride) {
+        const details = await tmdbDetails(media, manualOverride.id);
         const names = media === "tv" ? [details.name, details.original_name] : [details.title, details.original_title];
         const exactTitle = names.some(name => normalizeTitle(name) === normalizeTitle(entry.title));
         const date = String((media === "tv" ? details.first_air_date : details.release_date) || "").slice(0, 4);
         const year = Number(date) || null;
-        const language = normalizeLanguage(details.original_language);
-        if (!exactTitle || !language || ["en", "es"].includes(language) ||
+        const detailLanguage = normalizeLanguage(details.original_language);
+        const verifiedLanguage = normalizeLanguage(manualOverride.originalLanguage);
+        if (!exactTitle || !verifiedLanguage || ["en", "es"].includes(verifiedLanguage) ||
             (entry.year && (!year || Math.abs(year - entry.year) > 1))) {
-          throw new Error("Manual TMDB ID override failed exact title/year/foreign-language validation for " + entry.title);
+          throw new Error("Manual TMDB ID override failed exact title/year/source-language validation for " + entry.title +
+            ": " + JSON.stringify({id:manualOverride.id,name:details.name||details.title,year,detailLanguage,verifiedLanguage}));
         }
-        const external = await tmdbExternalIds(media, manualOverrideId);
+        const external = await tmdbExternalIds(media, manualOverride.id);
         const returnedImdb = String(external.imdb_id || "").toLowerCase();
         const sourceImdb = String(entry.imdbId || "").toLowerCase();
         if (returnedImdb && returnedImdb !== sourceImdb) {
           throw new Error("Manual TMDB ID override IMDb cross-check failed for " + entry.title);
         }
-        item = details;
-        mappingMethod = "verified-manual-tmdb-id";
+        // The Netflix source explicitly marks Swedish original audio; TMDB's
+        // language field is incorrect for this verified title.
+        item = { ...details, original_language: verifiedLanguage };
+        mappingMethod = detailLanguage === verifiedLanguage ? "verified-manual-tmdb-id" : "verified-netflix-language-override";
       } else {
         const data = await tmdbFind(entry.imdbId);
         const results = media === "tv" ? (data.tv_results || []) : (data.movie_results || []);
@@ -308,7 +313,7 @@ for (const media of ["tv", "movie"]) {
   }, {});
   const payload = {
     source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year with TMDB detail-language verification",
-    mappingVersion: 6,
+    mappingVersion: 7,
     mappingMethodCounts,
     generatedAt: new Date().toISOString(),
     country: "ES",
