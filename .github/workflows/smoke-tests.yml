@@ -18,6 +18,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
+        with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Smoke-test live catalogue filters and pagination
         env:
