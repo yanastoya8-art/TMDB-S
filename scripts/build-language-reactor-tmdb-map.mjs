@@ -124,7 +124,8 @@ async function findByExactTitle(media, entry) {
   const candidates = new Map();
   for (const query of [...new Set([entry.title, entry.englishTitle].filter(value => typeof value === "string" && value.trim()))]) {
     const yearResults = await tmdbSearch(media, query, entry.year);
-    const results = yearResults.length ? yearResults : await tmdbSearch(media, query, null);
+    const broadResults = entry.year ? await tmdbSearch(media, query, null) : [];
+    const results = [...new Map([...yearResults, ...broadResults].map(item => [String(item.id), item])).values()];
     for (const item of results) {
       const language = normalizeLanguage(item.original_language);
       const date = String((media === "tv" ? item.first_air_date : item.release_date) || "").slice(0, 4);
@@ -229,9 +230,14 @@ for (const media of ["tv", "movie"]) {
       failures.push({ imdbId: entry.imdbId, title: entry.title, error: String(error?.message || error).slice(0, 250) });
     }
   });
+  const mappingMethodCounts = [...mapped.values()].reduce((counts, item) => {
+    counts[item.mappingMethod || "imdb-find"] = (counts[item.mappingMethod || "imdb-find"] || 0) + 1;
+    return counts;
+  }, {});
   const payload = {
-    source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID to TMDB",
+    source: "Language Reactor Netflix Spanish-dubbed catalogue mapped by IMDb ID or exact title/year/language to TMDB",
     mappingVersion: 4,
+    mappingMethodCounts,
     generatedAt: new Date().toISOString(),
     country: "ES",
     dubLanguage: "es",
