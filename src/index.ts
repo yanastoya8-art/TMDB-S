@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v91-normalized-scan-offsets";
+const CACHE_VERSION = "catalogue-v92-authoritative-completed-page-seeds";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -402,6 +402,31 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   };
   const loadPreviousScanSeed=async()=>{
     if(!previousCacheKey) return undefined;
+    // A partial retry can have a larger cursor-progress counter than the last
+    // completed page. Never let that partial snapshot replace the publication
+    // authority for page N-1; page N must inherit the exact IDs actually served.
+    const completedKey="scan-page-complete:"+scanIdentityKey+":"+String(page-1);
+    let completed=await durableScanSeed(env,"complete:"+previousCacheKey);
+    if(!completed&&env?.SCAN_STATE&&!env.SCAN_STATE_DO){
+      try{
+        const stored=await env.SCAN_STATE.get(completedKey);
+        if(stored) completed=JSON.parse(stored);
+      }catch{/* Fall back to the other completed-seed stores. */}
+    }
+    if(!completed&&edgeCache){
+      try{
+        const completedUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
+        completedUrl.searchParams.set("key","complete:"+previousCacheKey);
+        const stored=await edgeCache.match(new Request(completedUrl.toString()));
+        if(stored) completed=await stored.json();
+      }catch{/* Fall back to the normal resumable cursor below. */}
+    }
+    if(completed){
+      const published=Array.isArray(completed.publishedIdsAfterPage)?completed.publishedIdsAfterPage:completed.publishedIds;
+      if(Array.isArray(published)) completed={...completed,publishedIds:published};
+      rememberScanSeed(previousCacheKey,completed);
+      return completed;
+    }
     let best=scanSeeds.get(previousCacheKey);
     const durable=await durableScanSeed(env,previousCacheKey);
     if(durable && seedProgress(durable)>seedProgress(best)) best=durable;
@@ -747,18 +772,21 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Keep the current page reproducible on retries. The IDs published by
   // this page are carried separately and applied only when page N+1 resumes
   // from page N's cursor.
-  const nextScanSeed={eligible:uniqueEligible,publishedIds:[...publishedIds],publishedIdsAfterPage:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countryWaveOffset};
+  const nextScanSeed={eligible:uniqueEligible,publishedIds:[...publishedIds],publishedIdsAfterPage:nextPublishedIds,pageComplete:pageScanComplete,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
   // Persist the authoritative cursor before returning; unlike KV, a Durable
   // Object read-after-write is strongly consistent from every Worker POP.
   await durableScanSeed(env,cacheKey,nextScanSeed);
   if(env?.SCAN_STATE && !env.SCAN_STATE_DO){
     const serializedSeed=JSON.stringify(nextScanSeed);
-    await Promise.all([
+    const writes=[
       env.SCAN_STATE.put("scan:"+cacheKey,serializedSeed,{expirationTtl:86400}),
       env.SCAN_STATE.put("scan-page:"+scanIdentityKey+":"+String(logicalPage),serializedSeed,{expirationTtl:86400})
-    ]);
+    ];
+    if(pageScanComplete) writes.push(env.SCAN_STATE.put("scan-page-complete:"+scanIdentityKey+":"+String(logicalPage),serializedSeed,{expirationTtl:86400}));
+    await Promise.all(writes);
   }
+  if(pageScanComplete) await durableScanSeed(env,"complete:"+cacheKey,nextScanSeed);
   if(edgeCache) {
     // The scan cursor is required by the very next page-resume request.
     // Do not defer this Cache API write to waitUntil: clients retry partial
@@ -766,7 +794,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     // previous cursor snapshot repeatedly while KV propagation catches up.
     // Await the per-POP cache write before returning the partial response.
     try {
-      await edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(JSON.stringify(nextScanSeed),{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}}));
+      const serializedSeed=JSON.stringify(nextScanSeed);
+      await edgeCache.put(new Request(edgeSeedCacheUrl.toString()),new Response(serializedSeed,{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}}));
+      if(pageScanComplete){
+        const completedUrl=new URL("/__eclipse_scan_seed",requestUrl.origin);
+        completedUrl.searchParams.set("key","complete:"+cacheKey);
+        await edgeCache.put(new Request(completedUrl.toString()),new Response(serializedSeed,{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}}));
+      }
     } catch { /* Durable KV remains the fallback if Cache API is unavailable. */ }
     if(shouldCacheResponse){
       const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
