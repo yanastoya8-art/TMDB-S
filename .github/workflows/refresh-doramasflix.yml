@@ -1,0 +1,51 @@
+name: Refresh DoramasFlix dubbed catalogue
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/update-doramasflix-catalogue.mjs"
+      - "scripts/build-doramasflix-tmdb-map.mjs"
+      - "public/seriesyonkis/tmdb-map-tv.json"
+      - ".github/workflows/refresh-doramasflix.yml"
+  schedule:
+    - cron: "23 */12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: doramasflix-catalogue-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Fetch separate Castellano and Latino dubbed-only genre paths
+        run: node scripts/update-doramasflix-catalogue.mjs
+      - name: Map only doramas not already mapped by SeriesYonkis
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: node scripts/build-doramasflix-tmdb-map.mjs
+      - name: Commit refreshed DoramasFlix snapshot and TMDB map
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/doramasflix/catalogue-tv.json public/doramasflix/tmdb-map-tv.json
+          if git diff --cached --quiet; then
+            echo "DoramasFlix snapshot is unchanged."
+            exit 0
+          fi
+          git pull --rebase origin main
+          git commit -m "Refresh DoramasFlix Spanish-dubbed dorama map"
+          git push origin HEAD:main
