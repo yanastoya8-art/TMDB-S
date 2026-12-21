@@ -161,3 +161,15 @@ test("supports mixed source genres so excluded categories can still override inc
     doramasflixMapped: true, genreSlugs: ["fantasia", "drama"]
   }), [10765, 18]);
 });
+
+test("preserves TMDB genres and adds DoramasFlix source genres to browse rows", () => {
+  const result = normalizeMappedBrowseResult({
+    id: 278927, title: "The Unclouded Soul", original_language: "zh",
+    genre_ids: [18], genreSlugs: ["fantasia"], doramasflixMapped: true
+  }, {
+    id: 278927, name: "The Unclouded Soul", original_language: "zh",
+    genres: [{ id: 18 }]
+  }, "tv");
+  assert.deepEqual(result.genre_ids, [18, 10765]);
+  assert.equal(result.doramasflixMapped, true);
+});
