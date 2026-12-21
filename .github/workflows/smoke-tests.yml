@@ -661,6 +661,20 @@ jobs:
             tvMappingMethods:body.counts.tv.mappingMethodCounts
           }));
           console.log("PASS Language Reactor Spanish-dub catalogues:", JSON.stringify(body.counts));
+          const fallbackMovies = body.knownMatches || {};
+          const missingFallbackMovies = ["firstTheyKilledMyFatherMovie","anujaMovie","anikulapoMovie","elesinObaMovie","houseOfGaaMovie"]
+            .filter(key => !fallbackMovies[key]);
+          if (missingFallbackMovies.length) {
+            throw new Error("Language Reactor verified foreign-language movie mappings are missing: " +
+              JSON.stringify({missingFallbackMovies,knownMatches:fallbackMovies,
+                movieMappingMethods:body.counts?.movie?.mappingMethodCounts}));
+          }
+          console.log("PASS Language Reactor verified foreign-language movie mappings:", JSON.stringify({
+            firstTheyKilledMyFatherMovie:fallbackMovies.firstTheyKilledMyFatherMovie,
+            anujaMovie:fallbackMovies.anujaMovie,anikulapoMovie:fallbackMovies.anikulapoMovie,
+            elesinObaMovie:fallbackMovies.elesinObaMovie,houseOfGaaMovie:fallbackMovies.houseOfGaaMovie,
+            movieMappingMethods:body.counts.movie.mappingMethodCounts
+          }));
           console.log("Foreign-language TV samples:", JSON.stringify(body.samples.tv.slice(0, 5)));
           console.log("Foreign-language movie samples:", JSON.stringify(body.samples.movie.slice(0, 5)));
           NODE
