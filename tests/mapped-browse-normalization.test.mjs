@@ -173,3 +173,13 @@ test("preserves TMDB genres and adds DoramasFlix source genres to browse rows", 
   assert.deepEqual(result.genre_ids, [18, 10765]);
   assert.equal(result.doramasflixMapped, true);
 });
+
+test("uses explicit generated DoramasFlix source genre IDs even if slug metadata is not forwarded", () => {
+  for (const id of [278927, 240442]) {
+    const result = normalizeMappedBrowseResult({
+      id, title: "Mapped fantasy", genre_ids: [18], source_genre_ids: [10765],
+      doramasflixMapped: true
+    }, { id, name: "Mapped fantasy", genres: [{ id: 18 }] }, "tv");
+    assert.deepEqual(result.genre_ids, [18, 10765]);
+  }
+});
