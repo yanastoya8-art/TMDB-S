@@ -1,10 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const API_KEY = process.env.TMDB_API_KEY;
-if (!API_KEY) throw new Error("TMDB_API_KEY is required to map Language Reactor titles.");
+const TMDB_PROXY_URL = String(process.env.TMDB_PROXY_URL || "https://tmdb-proxy-s.yana-stoya8.workers.dev").replace(/\/$/, "");
+if (!TMDB_PROXY_URL.startsWith("https://")) throw new Error("TMDB_PROXY_URL must be an HTTPS URL.");
 const ROOT = resolve(process.cwd(), "public/language-reactor");
-const BASE = "https://api.themoviedb.org/3";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let requestGate = Promise.resolve();
 let nextRequestAt = 0;
@@ -25,8 +24,7 @@ async function pace() {
 }
 async function tmdbFind(imdbId) {
   await pace();
-  const url = new URL(BASE + "/find/" + encodeURIComponent(imdbId));
-  url.searchParams.set("api_key", API_KEY);
+  const url = new URL(TMDB_PROXY_URL + "/tmdb/find/" + encodeURIComponent(imdbId));
   url.searchParams.set("external_source", "imdb_id");
   let lastError;
   for (let attempt = 0; attempt < 5; attempt++) {
