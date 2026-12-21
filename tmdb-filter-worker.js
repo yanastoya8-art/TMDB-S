@@ -70,6 +70,64 @@ async function loadDoramasFlixTmdbMap(env){
   doramasFlixTmdbMapCache.set("tv",{payload,expires:Date.now()+SERIESYONKIS_TTL});
   return payload;
 }
+// Convert mapped-source detail payloads back to TMDB Discover's browse shape.
+// The app consumes TMDBSearchResult for both native and mapped catalogue rows;
+// passing the full /tv/{id} or /movie/{id} detail object leaks nested detail-only
+// fields (notably seasons) into that browse decoder and can make a whole row fail.
+export function normalizeMappedBrowseResult(item,details,media){
+  const detail=details&&typeof details==="object"?details:{};
+  const snapshot=item&&typeof item==="object"?item:{};
+  const firstString=(...values)=>values.find(value=>typeof value==="string"&&value.trim().length>0);
+  const firstNumber=(predicate,...values)=>{
+    for(const value of values){
+      if(value===null||value===undefined||value==="") continue;
+      const number=Number(value);
+      if(Number.isFinite(number)&&predicate(number)) return number;
+    }
+    return undefined;
+  };
+  const firstStringArray=(...values)=>{
+    for(const value of values){
+      if(!Array.isArray(value)) continue;
+      const strings=value.filter(entry=>typeof entry==="string"&&entry.trim().length>0);
+      if(strings.length||value.length===0) return strings;
+    }
+    return undefined;
+  };
+  const rawId=firstNumber(value=>Number.isInteger(value)&&value>0&&value<=2147483647,detail.id,snapshot.id);
+  if(rawId===undefined) throw new Error("Mapped TMDB result has no valid numeric identifier");
+  const result={
+    id:rawId,
+    media_type:media==="movie"?"movie":"tv",
+    popularity:firstNumber(value=>value>=0,detail.popularity,snapshot.popularity)??0,
+    adult:typeof detail.adult==="boolean"?detail.adult:(typeof snapshot.adult==="boolean"?snapshot.adult:undefined),
+    overview:firstString(detail.overview,snapshot.overview),
+    poster_path:firstString(detail.poster_path,snapshot.poster_path),
+    backdrop_path:firstString(detail.backdrop_path,snapshot.backdrop_path),
+    original_language:firstString(detail.original_language,snapshot.original_language),
+    origin_country:firstStringArray(detail.origin_country,snapshot.origin_country),
+    vote_average:firstNumber(value=>value>=0&&value<=10,detail.vote_average,snapshot.vote_average),
+    vote_count:firstNumber(value=>Number.isInteger(value)&&value>=0&&value<=2147483647,detail.vote_count,snapshot.vote_count),
+    genre_ids:(()=>{
+      const raw=Array.isArray(detail.genres)?detail.genres.map(genre=>genre?.id):
+        (Array.isArray(detail.genre_ids)?detail.genre_ids:snapshot.genre_ids);
+      if(!Array.isArray(raw)) return undefined;
+      return raw.map(value=>Number(value)).filter(value=>Number.isInteger(value)&&value>0&&value<=2147483647);
+    })()
+  };
+  if(media==="movie"){
+    result.title=firstString(detail.title,snapshot.title,snapshot.name);
+    result.original_title=firstString(detail.original_title,snapshot.original_title);
+    result.release_date=firstString(detail.release_date,snapshot.release_date);
+  }else{
+    result.name=firstString(detail.name,snapshot.name,snapshot.title);
+    result.original_name=firstString(detail.original_name,snapshot.original_name,snapshot.original_title);
+    result.first_air_date=firstString(detail.first_air_date,snapshot.first_air_date,snapshot.release_date);
+  }
+  if(snapshot.seriesyonkisMapped===true) result.seriesyonkisMapped=true;
+  if(snapshot.doramasflixMapped===true) result.doramasflixMapped=true;
+  return Object.fromEntries(Object.entries(result).filter(([,value])=>value!==undefined));
+}
 function seriesYonkisSortValue(item,field,media){
   if(field==="primary_release_date"||field==="release_date") return String(item.release_date||"");
   if(field==="first_air_date") return String(item.first_air_date||item.release_date||"");
@@ -165,16 +223,7 @@ async function scanSeriesYonkis(body,media,env){
       // Fresh TMDB details must win for popularity, rating, dates, language,
       // origin countries and genres so global sorting and filtering use the
       // same authoritative values as native TMDB browse results.
-      return {...item,...details,
-        title:media==="movie"?(details.title||item.title):undefined,
-        name:media==="tv"?(details.name||item.title):undefined,
-        original_title:media==="movie"?(details.original_title||item.original_title):undefined,
-        original_name:media==="tv"?(details.original_name||item.original_title):undefined,
-        release_date:media==="movie"?(details.release_date||item.release_date):undefined,
-        first_air_date:media==="tv"?(details.first_air_date||item.release_date):undefined,
-        genre_ids:Array.isArray(details.genres)?details.genres.map(genre=>genre.id):
-          (Array.isArray(item.genre_ids)?item.genre_ids:[])
-      };
+      return normalizeMappedBrowseResult(item,details,media);
     }));
   }
   const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
