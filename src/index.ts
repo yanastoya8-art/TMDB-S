@@ -130,7 +130,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v93-publication-diagnostics";
+const CACHE_VERSION = "catalogue-v94-cursor-diagnostics";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -767,7 +767,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     partial:!pageScanComplete||(results.length<30&&hasMore),
     tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
-    ...(bool(q.get("debugScan"))?{scanDebug:{logicalPage,seedPublishedIds:Array.isArray(seed?.publishedIds)?seed.publishedIds.map(String):[],previousPublishedIds:Array.isArray(previousSeedDebug?.publishedIds)?previousSeedDebug.publishedIds.map(String):[],publishedIds:[...publishedIds],eligibleCount:uniqueEligible.length,resultIds:results.map(item=>String(item.id))}}:{}),
+    ...(bool(q.get("debugScan"))?{scanDebug:{logicalPage,seedPublishedIds:Array.isArray(seed?.publishedIds)?seed.publishedIds.map(String):[],previousPublishedIds:Array.isArray(previousSeedDebug?.publishedIds)?previousSeedDebug.publishedIds.map(String):[],publishedIds:[...publishedIds],eligibleCount:uniqueEligible.length,resultIds:results.map(item=>String(item.id)),cursors:cursors.filter(cursor=>cursor.page>1||cursor.boundary!==null).map(cursor=>({source:cursor.source||"tmdb",year:cursor.year??null,page:cursor.page,offset:cursor.offset,offsetType:typeof cursor.offset,offsetString:String(cursor.offset),totalPages:cursor.totalPages,boundary:cursor.boundary??null}))}}:{}),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
