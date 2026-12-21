@@ -31,7 +31,7 @@ jobs:
         run: node scripts/update-language-reactor-catalogue.mjs
       - name: Map foreign-language Netflix titles to TMDB by IMDb ID
         env:
-          TMDB_API_KEY: \${{ secrets.TMDB_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: node scripts/build-language-reactor-tmdb-map.mjs
       - name: Commit refreshed Language Reactor catalogues and mappings
         run: |
