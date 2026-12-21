@@ -57,7 +57,7 @@ for (const media of ["tv", "movie"]) {
       const results = media === "tv" ? (data.tv_results || []) : (data.movie_results || []);
       const exact = results.filter(item => {
         const language = normalizeLanguage(item.original_language);
-        const date = String(media === "tv" ? item.first_air_date : item.release_date || "").slice(0, 4);
+        const date = String((media === "tv" ? item.first_air_date : item.release_date) || "").slice(0, 4);
         const year = Number(date) || null;
         return language === normalizeLanguage(entry.original_language) &&
           (!entry.year || !year || Math.abs(year - entry.year) <= 1);
