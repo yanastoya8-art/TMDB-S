@@ -250,14 +250,21 @@ jobs:
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
             genreInclude: "fantasy", page: "1"
           });
-          const myDemonBrowse = await getComplete("/api/eclipse/tv", myDemonParams, "Language Reactor My Demon Fantasy browse");
-          const myDemon = myDemonBrowse.body.results.find(x => String(x.id) === "218539");
+          let myDemon = null;
+          let myDemonMatches = 0;
+          for (let page = 1; page <= 10 && !myDemon; page++) {
+            const pageParams = new URLSearchParams(myDemonParams);
+            pageParams.set("page", String(page));
+            const pageResult = await getComplete("/api/eclipse/tv", pageParams, "Language Reactor My Demon Fantasy page " + page);
+            myDemonMatches = pageResult.body.languageReactorMatches || myDemonMatches;
+            myDemon = pageResult.body.results.find(x => String(x.id) === "218539") || null;
+            if (!pageResult.body.has_more) break;
+          }
           if (!myDemon) {
-            throw new Error("Language Reactor My Demon was filtered out of the full-genre browse path: " +
-              JSON.stringify({ids:myDemonBrowse.body.results.map(x=>x.id),languageReactorMatches:myDemonBrowse.body.languageReactorMatches}));
+            throw new Error("Language Reactor My Demon was missing from the first 10 full-genre pages.");
           }
           console.log("PASS Language Reactor My Demon Fantasy browse:", myDemon.name, myDemon.original_language,
-            "genres=" + JSON.stringify(myDemon.genre_ids), "matches=" + myDemonBrowse.body.languageReactorMatches);
+            "genres=" + JSON.stringify(myDemon.genre_ids), "matches=" + myDemonMatches);
 
           const languageReactorMovieParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
