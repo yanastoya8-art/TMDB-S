@@ -25,9 +25,9 @@ curl 'https://YOUR-WORKER.workers.dev/api/eclipse/movies?genreInclude=28|12&lang
 Genre include is deliberately OR-based: a title may match any selected include genre. The browser tester accepts genre words and the Worker maps them to TMDB IDs. Language and country are separate dimensions: language uses `original_language` (defaults to English or Spanish); country uses production origin. Production eligibility is fail-closed: a title must have a TMDB details record containing at least one production company with a non-empty name and valid numeric company ID; missing provenance and company labels explicitly indicating unknown, unofficial, or fan-made production are rejected.
 
 
-### Spanish-dub eligibility via SeriesYonkis (no API key)
+### Spanish-dub eligibility via SeriesYonkis, Doramaflix and Language Reactor (no API key)
 
-TMDB-S checks the public SeriesYonkis catalogue for both movies and TV series:
+TMDB-S checks their public catalogue for both movies and TV series:
 
 - TV catalogues: the `tvshows-sitemap*.xml` sitemaps linked by `https://seriesyonkis.cx/sitemap_index.xml`
 - Movie catalogues: the `movies-sitemap*.xml` sitemaps linked by the same index
@@ -35,7 +35,7 @@ TMDB-S checks the public SeriesYonkis catalogue for both movies and TV series:
 
 The Worker matches normalized TMDB titles and available translated titles against catalogue slugs, using the release/first-air year to reduce collisions. Sitemap catalogues are cached for 12 hours in Worker memory and at Cloudflare's edge; positive title matches are cached for 12 hours and negative matches for one hour. If the source cannot be reached, the check fails closed until it can be retried.
 
-No SeriesYonkis API key, account, TinyFish relay, or extra server is required. TMDB remains responsible for genre filtering, sorting, release-year/rating constraints, production checks, and all other metadata. Its genre and sort parameters are applied before the SeriesYonkis catalogue check, so the source catalogue is not repeatedly queried for unrelated titles.
+No API key, account, TinyFish relay, or extra server is required. TMDB remains responsible for genre filtering, sorting, release-year/rating constraints, production checks, and all other metadata. Its genre and sort parameters are applied before the SeriesYonkis catalogue check, so the source catalogue is not repeatedly queried for unrelated titles.
 
 ### Browser filter tester
 
@@ -52,10 +52,7 @@ The TV endpoint excludes anime using TMDB animation genre metadata, TV
 `origin_country`, movie production countries, original language, and explicit
 anime keywords. Japanese, Chinese, and Korean animation is routed out of the
 ordinary TV results; Western animation remains eligible when it passes the
-normal content filters. RepelisHD TV catalogue IDs are matched directly to TMDB IDs; the title-page
-fallback uses the same exact ID mapping.
 
+Catalogue
 
-## SeriesYonkis catalogue snapshots
-
-The filter Worker no longer crawls the SeriesYonkis sitemap index or its many child sitemaps during a browse request. A scheduled GitHub Actions job builds compact TV and movie JSON snapshots once per day and stores them under `public/seriesyonkis/`. The Cloudflare filter Worker reads those prebuilt files through its static-assets binding, matching the MyDubList-S pattern of loading local catalogue assets. This keeps sitemap fan-out out of the request path and avoids exhausting the Workers subrequest budget. The snapshot refresh workflow can also be run manually from GitHub Actions.
+A scheduled GitHub Actions job builds compact TV and movie JSON snapshots once per day and stores SeriesYnokin, Doramaflix and Language Reactor movies and tv shows. The Cloudflare filter Worker reads those prebuilt files through its static-assets binding, matching the MyDubList-S pattern of loading local catalogue assets. This keeps sitemap fan-out out of the request path and avoids exhausting the Workers subrequest budget. The snapshot refresh workflow can also be run manually from GitHub Actions.
