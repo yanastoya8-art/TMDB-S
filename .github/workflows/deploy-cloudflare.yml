@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: tmdb-proxy-s-deploy
+  group: tmdb-proxy-s-deploy-genre-merge
   cancel-in-progress: true
 
 jobs:
