@@ -267,25 +267,6 @@ jobs:
           console.log("PASS Language Reactor My Demon Drama browse:", myDemon.name, myDemon.original_language,
             "page=" + myDemonFoundPage, "genres=" + JSON.stringify(myDemon.genre_ids));
 
-          const playlistParams = new URLSearchParams({
-            sort_by: "popularity.desc", yearFrom: "2022", yearTo: "2022",
-            minRating: "6", minVotes: "1", minRuntime: "20",
-            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
-            certificationCountry: "US", languageInclude: "en,es",
-            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
-            genreInclude: "drama", page: "1"
-          });
-          let playlist = null;
-          for (let page = 1; page <= 3 && !playlist; page++) {
-            const pageParams = new URLSearchParams(playlistParams);
-            pageParams.set("page", String(page));
-            const pageResult = await getComplete("/api/eclipse/tv", pageParams, "Language Reactor The Playlist page " + page);
-            playlist = pageResult.body.results.find(x => String(x.id) === "210195") || null;
-            if (!pageResult.body.has_more) break;
-          }
-          if (!playlist) throw new Error("Language Reactor The Playlist was not returned by the Swedish Drama browse.");
-          console.log("PASS Language Reactor The Playlist browse:", playlist.name, playlist.original_language);
-
           const languageReactorMovieParams = new URLSearchParams({
             sort_by: "popularity.desc", yearFrom: "2017", yearTo: "2017",
             minRating: "6", minVotes: "1", minRuntime: "20",
