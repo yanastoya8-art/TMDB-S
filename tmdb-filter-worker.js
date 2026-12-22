@@ -578,11 +578,14 @@ export function preferredCertificationEntries(media,details,certCountry="US"){
     if(media==="tv"){
       return (details?.content_ratings?.results||[])
         .filter(entry=>String(entry?.iso_3166_1||"").toUpperCase()===country)
-        .map(entry=>String(entry?.rating??"").trim()).filter(Boolean);
+        .map(entry=>String(entry?.rating??"").trim())
+        .filter(value=>value&&certificationAge(value)!==null);
     }
     return (details?.release_dates?.results||[])
       .filter(entry=>String(entry?.iso_3166_1||"").toUpperCase()===country)
-      .flatMap(entry=>(entry?.release_dates||[]).map(release=>String(release?.certification??"").trim()).filter(Boolean));
+      .flatMap(entry=>(entry?.release_dates||[])
+        .map(release=>String(release?.certification??"").trim())
+        .filter(value=>value&&certificationAge(value)!==null));
   };
   const originCountries=media==="tv"
     ?(details?.origin_country||[])
