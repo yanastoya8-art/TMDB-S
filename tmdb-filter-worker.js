@@ -723,6 +723,13 @@ export default {
             movie:{snapshot:Number(movie.snapshotCount||0),mapped:Number(movie.mappedCount||movie.entries?.length||0),unmatched:Number(movie.unmatchedCount||0),requestFailures:Number(movie.requestFailureCount||0),
               mappingMethodCounts:movie.mappingMethodCounts||{}}
           },
+          squidGameGenreMerge:squidGameGenreMerge?{
+            seriesYonkisMapped:squidGameGenreMerge.seriesyonkisMapped,
+            languageReactorMapped:squidGameGenreMerge.languageReactorMapped,
+            sourceGenres:squidGameGenreMerge.languageReactorGenres||[],
+            sourceGenreIds:languageReactorSourceGenreIds(squidGameGenreMerge),
+            tmdbGenreIds:squidGameGenreMerge.genre_ids||[]
+          }:null,
           knownMatches:{
             darkTv:find(tv.entries||[],"Dark"),
             squidGameTv:find(tv.entries||[],"Squid Game"),
@@ -749,10 +756,17 @@ export default {
     }
     if(request.method==="GET"&&url.pathname==="/seriesyonkis-health"){
       try{
-        const [tv,movie]=await Promise.all([
+        const [tv,movie,seriesYonkisMap,languageReactorMap]=await Promise.all([
           loadSeriesYonkisCatalogue("tv",env),
-          loadSeriesYonkisCatalogue("movie",env)
+          loadSeriesYonkisCatalogue("movie",env),
+          loadSeriesYonkisTmdbMap("tv",env),
+          loadLanguageReactorTmdbMap("tv",env)
         ]);
+        const squidSeriesYonkis=seriesYonkisMap.entries?.find(item=>String(item.id)==="93405")||null;
+        const squidLanguageReactor=languageReactorMap.entries?.find(item=>String(item.id)==="93405")||null;
+        const squidGameGenreMerge=squidSeriesYonkis
+          ?mergeLanguageReactorGenreMetadata({...squidSeriesYonkis,seriesyonkisMapped:true},squidLanguageReactor)
+          :null;
         const [darkDetails,gladiatorDetails,heroDetails,noTailDetails,myDemonDetails,kDramaDetails]=await Promise.all([
           tmdbDetails("tv",70523,env),
           tmdbDetails("movie",98,env),
