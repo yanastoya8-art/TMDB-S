@@ -727,7 +727,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
-      const payload={media,params:p.toString(),mappedEligibleCount:eligible.filter(item=>item?.seriesyonkisMapped===true||item?.doramasflixMapped===true||item?.languageReactorMapped===true).length,mappedTargetCount:logicalPage*20,
+      const payload={media,params:p.toString(),mappedEligibleCount:eligible.filter(item=>item?.seriesyonkisMapped===true||item?.doramasflixMapped===true||item?.languageReactorMapped===true).length,mappedTargetCount:job.pages[0]*20,
         countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming};
       // The SeriesYonkis stream is specifically the fallback for titles whose
       // original language is NOT English/Spanish. Reusing Discover's
