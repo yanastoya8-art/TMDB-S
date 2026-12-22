@@ -889,8 +889,23 @@ export default {
       const requestedMedia=new Set((Array.isArray(body.mediaTypes)?body.mediaTypes:["movie","tv"])
         .map(value=>String(value).toLowerCase()).filter(value=>value==="movie"||value==="tv"));
       if(!requestedMedia.size) return Response.json({acceptedIds:[],checked:0});
-      const mappingByMedia=await Promise.all([...requestedMedia].map(async media=>[media,await loadSeriesYonkisTmdbMap(media,env)]));
-      const mappedByMedia=new Map(mappingByMedia.map(([media,mapping])=>[media,new Set((mapping.entries||[]).map(item=>String(item.id)))]));
+      // All three catalogues are Spanish-dub evidence sources. SeriesYonkis
+      // and Language Reactor cover both media types; DoramasFlix is TV-only.
+      // Keep native English/Spanish TMDB titles eligible independently.
+      const mappingByMedia=await Promise.all([...requestedMedia].map(async media=>{
+        const [seriesYonkis,languageReactor,doramasFlix]=await Promise.all([
+          loadSeriesYonkisTmdbMap(media,env),
+          loadLanguageReactorTmdbMap(media,env),
+          media==="tv"?loadDoramasFlixTmdbMap(env):Promise.resolve({entries:[]})
+        ]);
+        const ids=new Set([
+          ...(seriesYonkis.entries||[]),
+          ...(doramasFlix.entries||[]),
+          ...(languageReactor.entries||[])
+        ].map(item=>String(item.id)));
+        return [media,ids];
+      }));
+      const mappedByMedia=new Map(mappingByMedia);
       const acceptedIds=[];
       let checked=0;
       let totalPages=1;
@@ -918,8 +933,15 @@ export default {
     if(url.pathname==="/search-verify") {
       const items=Array.isArray(body.items)?body.items:[];
       if(items.length>100) return Response.json({error:"Search verification accepts at most 100 candidates."},{status:400});
-      const mapping=await loadSeriesYonkisTmdbMap(media,env);
-      const mappedIDs=new Set((mapping.entries||[]).map(item=>String(item.id)));
+      const [seriesYonkis,doramasFlix,languageReactor]=await Promise.all([
+        loadSeriesYonkisTmdbMap(media,env),
+        media==="tv"?loadDoramasFlixTmdbMap(env):Promise.resolve({entries:[]}),
+        loadLanguageReactorTmdbMap(media,env)
+      ]);
+      const seriesYonkisIDs=new Set((seriesYonkis.entries||[]).map(item=>String(item.id)));
+      const doramasFlixIDs=new Set((doramasFlix.entries||[]).map(item=>String(item.id)));
+      const languageReactorIDs=new Set((languageReactor.entries||[]).map(item=>String(item.id)));
+      const mappedIDs=new Set([...seriesYonkisIDs,...doramasFlixIDs,...languageReactorIDs]);
       const acceptedIDs=[];
       for(const item of items) {
         const id=String(item?.id||"");
@@ -927,9 +949,12 @@ export default {
         const native=["en","es"].includes(normalizeLanguage(item.original_language));
         if(native||mappedIDs.has(id)) acceptedIDs.push(id);
       }
+      const mappedOnly=items.filter(item=>!["en","es"].includes(normalizeLanguage(item?.original_language)));
       return Response.json({acceptedIds:[...new Set(acceptedIDs)],checked:items.length,
         nativeAccepted:items.filter(item=>["en","es"].includes(normalizeLanguage(item?.original_language))).length,
-        seriesYonkisAccepted:items.filter(item=>!["en","es"].includes(normalizeLanguage(item?.original_language))&&mappedIDs.has(String(item?.id||""))).length},
+        seriesYonkisAccepted:mappedOnly.filter(item=>seriesYonkisIDs.has(String(item?.id||""))).length,
+        doramasFlixAccepted:mappedOnly.filter(item=>doramasFlixIDs.has(String(item?.id||""))).length,
+        languageReactorAccepted:mappedOnly.filter(item=>languageReactorIDs.has(String(item?.id||""))).length},
         {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
     }
     if(url.pathname==="/scan-page"||url.pathname==="/scan-pages") {
