@@ -270,11 +270,13 @@ async function scanSeriesYonkis(body,media,env){
   const startOffset=Math.max(0,Number(body.offset)||0);
   const batchSize=8;
   const endOffset=Math.min(unique.length,startOffset+batchSize);
+  const mappedEligibleCount=Math.max(0,Number(body.mappedEligibleCount)||0);
+  const mappedTargetCount=Math.max(20,Number(body.mappedTargetCount)||page*20);
   const results=[];
   let checks=0,matches=0,doramasFlixMatches=0,languageReactorMatches=0;
   let scanned=0;
   const minRating=Number(params.get("vote_average.gte")||0);
-  for(let offset=startOffset;offset<endOffset;offset+=8){
+  for(let offset=startOffset;offset<endOffset&&mappedEligibleCount+results.length<mappedTargetCount;offset+=8){
     const batchItems=unique.slice(offset,offset+8);
     const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env,"browse")));
     const checked=await Promise.all(batchItems.map((item,index)=>evaluate({
@@ -318,7 +320,8 @@ async function scanSeriesYonkis(body,media,env){
   }
   const totalPages=1;
   const pageResults=results;
-  const scanComplete=endOffset>=unique.length;
+  const nextOffset=Math.min(endOffset,startOffset+scanned);
+  const scanComplete=nextOffset>=unique.length||mappedEligibleCount+results.length>=mappedTargetCount;
   const batch=unique.slice(startOffset,endOffset);
   const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
   const sortBoundary=boundaryValues.length?boundaryValues.reduce((best,value)=>{
@@ -343,7 +346,7 @@ async function scanSeriesYonkis(body,media,env){
       excludedGenreIds:excludeGenres
     }: {id,found:false};
   });
-  return {page:1,total_pages:totalPages,total_results:unique.length,eligible_scanned:results.length,nextOffset:endOffset,scanComplete,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results:pageResults};
+  return {page:1,total_pages:totalPages,total_results:unique.length,eligible_scanned:results.length,nextOffset,scanComplete,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results:pageResults};
 }
 async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
