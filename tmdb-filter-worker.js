@@ -192,6 +192,7 @@ function seriesYonkisSortValue(item,field,media){
   const value=Number(item[field]);
   return Number.isFinite(value)?value:0;
 }
+// Keep Language Reactor genre evidence when a title is already present in another catalogue.
 export function mergeLanguageReactorGenreMetadata(item,source){
   if(!source) return item;
   return {...item,languageReactorMapped:true,
