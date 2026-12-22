@@ -140,7 +140,7 @@ test("uses valid snapshot fallbacks and drops malformed optional values", () => 
   assert.equal("seasons" in result, false);
 });
 
-import { doramasFlixSourceGenreIds, expandFantasyGenreIds, languageReactorSourceGenreIds, mergeLanguageReactorGenreMetadata } from "../tmdb-filter-worker.js";
+import { doramasFlixSourceGenreIds, expandFantasyGenreIds, languageReactorSourceGenreIds, mergeLanguageReactorGenreMetadata, preferredCertificationEntries, passesCertificationFloor } from "../tmdb-filter-worker.js";
 
 test("uses DoramasFlix fantasy classification as mapped-title eligibility metadata", () => {
   for (const id of [278927, 240442]) {
@@ -312,4 +312,24 @@ test("Language Reactor My Demon Fantasy classification matches the TV Fantasy fi
   assert.equal(selectedFantasy.some(id => sourceGenres.includes(id)), true);
   assert.equal(selectedSciFi.some(id => sourceGenres.includes(id)), true);
   assert.equal(selectedBoth.some(id => sourceGenres.includes(id)), true);
+});
+
+
+test("ignores unrated release entries when a recognized movie certification exists", () => {
+  const details = { release_dates: { results: [
+    { iso_3166_1: "US", release_dates: [
+      { certification: "NR" }, { certification: "R" }, { certification: "" }
+    ] }
+  ] } };
+  const entries = preferredCertificationEntries("movie", details, "US");
+  assert.deepEqual(entries, ["R"]);
+  assert.equal(passesCertificationFloor(entries, 13, 99, true), true);
+});
+
+test("falls back to the next market when the selected market has only unrated entries", () => {
+  const details = { release_dates: { results: [
+    { iso_3166_1: "US", release_dates: [{ certification: "NR" }] },
+    { iso_3166_1: "ES", release_dates: [{ certification: "12" }] }
+  ] } };
+  assert.deepEqual(preferredCertificationEntries("movie", details, "US"), ["12"]);
 });
