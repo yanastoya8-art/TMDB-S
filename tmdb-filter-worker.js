@@ -263,13 +263,17 @@ async function scanSeriesYonkis(body,media,env){
     const cmp=typeof av==="number"&&typeof bv==="number"?av-bv:String(av).localeCompare(String(bv),undefined,{sensitivity:"base"});
     return (desc?-cmp:cmp)||Number(a.id)-Number(b.id);
   });
-  const totalPages=Math.max(1,Math.ceil(unique.length/20));
-  const page=Math.max(1,Math.min(totalPages,Number(body.page)||1));
-  const batch=unique.slice((page-1)*20,page*20);
+  const page=Math.max(1,Math.min(500,Number(body.page)||1));
+  // Page boundaries must be calculated after every eligibility check. Taking
+  // a raw 20-item slice first lets rejected genre/rating/runtime candidates
+  // consume slots and pushes newer qualifying titles onto later pages.
+  const eligibleBeforePage=page*20;
   const results=[];
   let checks=0,matches=0,doramasFlixMatches=0,languageReactorMatches=0;
-  for(let offset=0;offset<batch.length;offset+=8){
-    const batchItems=batch.slice(offset,offset+8);
+  let scanned=0;
+  const minRating=Number(params.get("vote_average.gte")||0);
+  for(let offset=0;offset<unique.length&&results.length<eligibleBeforePage;offset+=8){
+    const batchItems=unique.slice(offset,offset+8);
     const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env,"browse")));
     const checked=await Promise.all(batchItems.map((item,index)=>evaluate({
       ...(detailRows[index]||{}),...item,
@@ -282,13 +286,13 @@ async function scanSeriesYonkis(body,media,env){
       doramasflixMapped:item.doramasflixMapped===true,
       languageReactorMapped:item.languageReactorMapped===true
     },media,env,body.countryExclude,body.countryInclude,body.languageInclude,body.languageExclude,body.certCountry,body.minAgeRating,body.maxAgeRating,body.hideAllAges,body.minRuntime,body.ignoreLanguage,detailRows[index])));
+    scanned+=batchItems.length;
     checks+=checked.filter(item=>item.seriesYonkisChecked).length;
     matches+=checked.filter(item=>item.seriesYonkisMatched).length;
     doramasFlixMatches+=checked.filter(item=>item.doramasFlixMatched).length;
     languageReactorMatches+=checked.filter(item=>item.languageReactorMatched).length;
     const failed=checked.filter(item=>item.verificationError);
     if(failed.length) return {error:"SeriesYonkis mapped-title verification failed.",retryable:true,failedIds:failed.map(item=>item.id)};
-    const minRating=Number(params.get("vote_average.gte")||0);
     const metadataEligibleIds=new Set(batchItems.filter((item,index)=>{
       const details=detailRows[index];
       if(!details) return false;
@@ -301,23 +305,18 @@ async function scanSeriesYonkis(body,media,env){
         ...doramasFlixSourceGenreIds(item).map(String),
         ...languageReactorSourceGenreIds(item).map(String)
       ])];
-      // Include selections use OR semantics, while any excluded genre always
-      // wins, including when a title also matches an included/source genre.
       if(includeGenres.length&&!includeGenres.some(id=>genres.includes(id))) return false;
       if(excludeGenres.some(id=>genres.includes(id))) return false;
       return true;
     }).map(item=>String(item.id)));
     const eligibleIds=new Set(checked.filter(item=>item.eligible&&metadataEligibleIds.has(String(item.id))).map(item=>String(item.id)));
     results.push(...batchItems.map((item,index)=>({item,index}))
-      .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>{
-      const details=detailRows[index]||{};
-      // Keep the SeriesYonkis snapshot as an identity/fallback source only.
-      // Fresh TMDB details must win for popularity, rating, dates, language,
-      // origin countries and genres so global sorting and filtering use the
-      // same authoritative values as native TMDB browse results.
-      return normalizeMappedBrowseResult(item,details,media);
-    }));
+      .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>
+        normalizeMappedBrowseResult(item,detailRows[index]||{},media)));
   }
+  const totalPages=Math.max(1,Math.ceil(unique.length/20));
+  const pageResults=results.slice((page-1)*20,page*20);
+  const batch=unique.slice(0,scanned);
   const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
   const sortBoundary=boundaryValues.length?boundaryValues.reduce((best,value)=>{
     const comparison=typeof best==="number"&&typeof value==="number"?value-best:String(value).localeCompare(String(best),undefined,{sensitivity:"base"});
@@ -341,7 +340,7 @@ async function scanSeriesYonkis(body,media,env){
       excludedGenreIds:excludeGenres
     }: {id,found:false};
   });
-  return {page,total_pages:totalPages,total_results:unique.length,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results};
+  return {page,total_pages:totalPages,total_results:unique.length,eligible_scanned:results.length,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results:pageResults};
 }
 async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
