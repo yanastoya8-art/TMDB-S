@@ -268,7 +268,10 @@ async function scanSeriesYonkis(body,media,env){
   // a raw 20-item slice first lets rejected genre/rating/runtime candidates
   // consume slots and pushes newer qualifying titles onto later pages.
   const startOffset=Math.max(0,Number(body.offset)||0);
-  const batchSize=8;
+  // Keep each invocation comfortably below Cloudflare's CPU budget. Each
+  // candidate can trigger detail parsing, certification checks and a main-season
+  // runtime lookup, so a small resumable batch is safer than a wide Promise.all.
+  const batchSize=2;
   const endOffset=Math.min(unique.length,startOffset+batchSize);
   const mappedEligibleCount=Math.max(0,Number(body.mappedEligibleCount)||0);
   const mappedTargetCount=Math.max(20,Number(body.mappedTargetCount)||page*20);
@@ -276,8 +279,8 @@ async function scanSeriesYonkis(body,media,env){
   let checks=0,matches=0,doramasFlixMatches=0,languageReactorMatches=0;
   let scanned=0;
   const minRating=Number(params.get("vote_average.gte")||0);
-  for(let offset=startOffset;offset<endOffset&&mappedEligibleCount+results.length<mappedTargetCount;offset+=8){
-    const batchItems=unique.slice(offset,offset+8);
+  for(let offset=startOffset;offset<endOffset&&mappedEligibleCount+results.length<mappedTargetCount;offset+=batchSize){
+    const batchItems=unique.slice(offset,offset+batchSize);
     const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env,"browse")));
     const checked=await Promise.all(batchItems.map((item,index)=>evaluate({
       ...(detailRows[index]||{}),...item,
