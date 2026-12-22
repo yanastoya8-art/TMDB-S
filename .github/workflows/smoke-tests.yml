@@ -278,15 +278,19 @@ jobs:
             genreInclude: "crime", page: "1"
           });
           let squidGame = null;
+          const crimePageDiagnostics = [];
           for (let page = 1; page <= 10 && !squidGame; page++) {
             const pageParams = new URLSearchParams(languageReactorCrimeParams);
             pageParams.set("page", String(page));
             const pageResult = await getComplete("/api/eclipse/tv", pageParams, "Language Reactor Crime genre page " + page);
             squidGame = pageResult.body.results.find(x => String(x.id) === "93405") || null;
+            crimePageDiagnostics.push({page, ids:pageResult.body.results.map(x=>String(x.id)),
+              languageReactorMatches:pageResult.body.languageReactorMatches, hasMore:pageResult.body.has_more});
             if (!pageResult.body.has_more) break;
           }
           if (!squidGame) {
-            throw new Error("Squid Game was rejected by the Crime genre filter despite Language Reactor marking it Crime.");
+            throw new Error("Squid Game was rejected by the Crime genre filter despite Language Reactor marking it Crime: " +
+              JSON.stringify(crimePageDiagnostics));
           }
           console.log("PASS Language Reactor-only Crime genre eligibility:", squidGame.name, squidGame.original_language);
 
