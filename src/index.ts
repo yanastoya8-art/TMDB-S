@@ -157,7 +157,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v110-language-reactor-diagnostics";
+const CACHE_VERSION = "catalogue-v111-fresh-first-page";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -562,11 +562,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       if(inFlightPrefetch.get(nextCacheKey)===pending) inFlightPrefetch.delete(nextCacheKey);
     }));
   }
-  if(cached && cached.expires>Date.now()) {
+  if(page>1 && cached && cached.expires>Date.now()) {
     prefetchNext(await loadScanSeed());
     return new Response(cached.body,{status:cached.status,headers:{...CORS,"Content-Type":"application/json","X-Cache":"HIT"}});
   }
-  if(edgeCache) {
+  if(page>1 && edgeCache) {
     try {
       const edgeHit=await edgeCache.match(edgeCacheRequest);
       if(edgeHit) {
@@ -827,7 +827,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,doramasFlixSpanishDubFallback:media==="tv",animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
   const shouldCacheResponse=(pageScanComplete&&results.length>=30)||!hasMore;
-  if(shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
+  if(page>1 && shouldCacheResponse) cache.set(cacheKey,{body,status:200,expires:Date.now()+TTL});
   // Keep the current page reproducible on retries. The IDs published by
   // this page are carried separately and applied only when page N+1 resumes
   // from page N's cursor.
@@ -861,7 +861,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         await edgeCache.put(new Request(completedUrl.toString()),new Response(serializedSeed,{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=86400"}}));
       }
     } catch { /* Durable KV remains the fallback if Cache API is unavailable. */ }
-    if(shouldCacheResponse){
+    if(page>1 && shouldCacheResponse){
       const put=edgeCache.put(edgeCacheRequest,new Response(body,{status:200,headers:{
         "Content-Type":"application/json","Cache-Control":"public, max-age=300"
       }})).catch(()=>{});
@@ -872,7 +872,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
   if(pageScanComplete && (results.length>=30||!hasMore)) prefetchNext({eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,languageReactorMatches,countryWaveOffset});
-  return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","Cache-Control":shouldCacheResponse?"public, max-age=300":"no-store","X-Cache":"MISS"}});
+  return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","Cache-Control":page>1&&shouldCacheResponse?"public, max-age=300":"no-store","X-Cache":"MISS"}});
 }
 export default {
   async fetch(request:Request,env:Env,ctx:ExecutionContext):Promise<Response> {
