@@ -777,7 +777,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       }
       if(entry.cursor.source==="seriesyonkis"){
         const mappedPage=pageResults[0];
-        if(mappedPage?.scanComplete===true){entry.cursor.page=2;entry.cursor.offset=0;}
+        if(mappedPage?.scanComplete===true){entry.cursor.page=entry.cursor.totalPages+1;entry.cursor.offset=0;}
+        else if(mappedPage?.targetReached===true){entry.cursor.page=entry.pages[entry.pages.length-1]+1;entry.cursor.offset=Math.max(entry.offset+1,Number(mappedPage?.nextOffset)||entry.offset+8);}
         else entry.cursor.offset=Math.max(entry.offset+1,Number(mappedPage?.nextOffset)||entry.offset+8);
       }else if(singleStream && entry.offset===0 && entry.cursor.offset===0 && MAX_CANDIDATES_PER_SHARD>=20){
         entry.cursor.page=entry.pages[entry.pages.length-1]+1;
