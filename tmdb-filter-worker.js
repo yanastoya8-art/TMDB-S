@@ -318,10 +318,11 @@ async function scanSeriesYonkis(body,media,env){
       .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>
         normalizeMappedBrowseResult(item,detailRows[index]||{},media)));
   }
-  const totalPages=1;
+  const totalPages=Math.max(1,Math.ceil(unique.length/batchSize));
   const pageResults=results;
   const nextOffset=Math.min(endOffset,startOffset+scanned);
-  const scanComplete=nextOffset>=unique.length||mappedEligibleCount+results.length>=mappedTargetCount;
+  const targetReached=mappedEligibleCount+results.length>=mappedTargetCount;
+  const scanComplete=nextOffset>=unique.length;
   const batch=unique.slice(startOffset,endOffset);
   const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
   const sortBoundary=boundaryValues.length?boundaryValues.reduce((best,value)=>{
@@ -346,7 +347,7 @@ async function scanSeriesYonkis(body,media,env){
       excludedGenreIds:excludeGenres
     }: {id,found:false};
   });
-  return {page:1,total_pages:totalPages,total_results:unique.length,eligible_scanned:results.length,nextOffset,scanComplete,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results:pageResults};
+  return {page,total_pages:totalPages,total_results:unique.length,eligible_scanned:results.length,nextOffset,targetReached,scanComplete,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results:pageResults};
 }
 async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
