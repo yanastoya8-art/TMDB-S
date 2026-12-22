@@ -287,8 +287,14 @@ test("merges Language Reactor genres into a title already mapped by SeriesYonkis
 test("matches the Fantasy selection across TMDB TV and movie genre IDs", () => {
   assert.deepEqual(expandFantasyGenreIds("tv", ["14", "18"]), ["14", "18", "10765"]);
   assert.deepEqual(expandFantasyGenreIds("tv", ["10765"]), ["10765"]);
-  assert.deepEqual(expandFantasyGenreIds("movie", ["10765", "18"]), ["10765", "18", "14"]);
+  assert.deepEqual(expandFantasyGenreIds("movie", ["10765", "18"]), ["10765", "18", "14", "878"]);
   assert.deepEqual(expandFantasyGenreIds("movie", ["14"]), ["14"]);
+});
+
+test("maps the separate movie Sci-Fi ID to the combined TV Sci-Fi & Fantasy genre", () => {
+  assert.deepEqual(expandFantasyGenreIds("tv", ["878"]), ["878", "10765"]);
+  assert.deepEqual(expandFantasyGenreIds("tv", ["14", "878"]), ["14", "878", "10765"]);
+  assert.deepEqual(expandFantasyGenreIds("movie", ["10765"]), ["10765", "14", "878"]);
 });
 
 test("Language Reactor My Demon Fantasy classification matches the TV Fantasy filter", () => {
@@ -300,6 +306,10 @@ test("Language Reactor My Demon Fantasy classification matches the TV Fantasy fi
     genre_ids: [18, 35]
   };
   const selectedFantasy = expandFantasyGenreIds("tv", ["14"]);
+  const selectedSciFi = expandFantasyGenreIds("tv", ["878"]);
+  const selectedBoth = expandFantasyGenreIds("tv", ["14", "878"]);
   const sourceGenres = languageReactorSourceGenreIds(myDemon).map(String);
   assert.equal(selectedFantasy.some(id => sourceGenres.includes(id)), true);
+  assert.equal(selectedSciFi.some(id => sourceGenres.includes(id)), true);
+  assert.equal(selectedBoth.some(id => sourceGenres.includes(id)), true);
 });
