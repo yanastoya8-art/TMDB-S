@@ -104,14 +104,14 @@ async function scanShard(env:Env, payload:Record<string,unknown>, pages:number[]
   }
   return {pages:pages.map(page=>merged.get(page)).filter(Boolean)};
 }
-async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page:number):Promise<any>{
+async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page:number,offset=0):Promise<any>{
   const media: "movie"|"tv" = payload.media === "movie" ? "movie" : "tv";
   let lastError:Error|undefined;
   for(let attempt=0;attempt<3;attempt++){
     try{
       const response=await env.TMDB_FILTER_SERVICE.fetch(new Request("https://tmdb-filter.internal/scan-seriesyonkis",{
         method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({...payload,page}),signal:AbortSignal.timeout(120_000)
+        body:JSON.stringify({...payload,page,offset}),signal:AbortSignal.timeout(120_000)
       }));
       if(!response.ok){
         const detail=(await response.text()).slice(0,500);
@@ -740,7 +740,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         ? {...payload,params:(()=>{const mappedParams=new URLSearchParams(payload.params);mappedParams.delete("with_original_language");return mappedParams.toString();})()}
         : payload;
       const data=job.cursor.source==="seriesyonkis"
-        ? await scanSeriesYonkisShard(env!,seriesYonkisPayload,job.pages[0])
+        ? await scanSeriesYonkisShard(env!,seriesYonkisPayload,job.pages[0],job.offset)
         : await scanShard(env!,{...payload,country:job.cursor.country,year:job.cursor.year},job.pages,job.offset,MAX_CANDIDATES_PER_SHARD);
       return {cursor:job.cursor,pages:job.pages,offset:job.offset,data};
     }));
@@ -775,7 +775,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         shardsScanned++;
         shardsScannedThisRequest++;
       }
-      if(entry.cursor.source==="seriesyonkis" || (singleStream && entry.offset===0 && entry.cursor.offset===0 && MAX_CANDIDATES_PER_SHARD>=20)){
+      if(entry.cursor.source==="seriesyonkis"){
+        const mappedPage=pageResults[0];
+        if(mappedPage?.scanComplete===true){entry.cursor.page=2;entry.cursor.offset=0;}
+        else entry.cursor.offset=Math.max(entry.offset+1,Number(mappedPage?.nextOffset)||entry.offset+8);
+      }else if(singleStream && entry.offset===0 && entry.cursor.offset===0 && MAX_CANDIDATES_PER_SHARD>=20){
         entry.cursor.page=entry.pages[entry.pages.length-1]+1;
         entry.cursor.offset=0;
       }else{
