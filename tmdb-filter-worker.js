@@ -161,15 +161,17 @@ export function languageReactorSourceGenreIds(item){
   return [...new Set(raw.map(Number).filter(id=>Number.isInteger(id)&&id>0&&id<=2147483647))];
 }
 
-// The app can send the movie Fantasy ID (14) for a TV genre selection,
-// while TMDB represents TV fantasy under the combined Sci-Fi & Fantasy ID
-// (10765). Treat these as equivalent only for the cross-media Fantasy filter.
+// TMDB has separate movie genre IDs for Fantasy (14) and Sci-Fi (878),
+// but TV uses one combined Sci-Fi & Fantasy ID (10765). The app's genre
+// picker can therefore send either movie ID while browsing TV. Normalize
+// both selections to the TV combined genre. In the opposite direction, a
+// selected TV combined genre must match either movie Fantasy or Sci-Fi.
 export function expandFantasyGenreIds(media, values){
   const ids=(Array.isArray(values)?values:String(values||"").split(/[|,]/))
     .map(value=>String(value).trim()).filter(Boolean);
   const expanded=[...ids];
-  if(media==="tv"&&ids.includes("14")) expanded.push("10765");
-  if(media==="movie"&&ids.includes("10765")) expanded.push("14");
+  if(media==="tv"&&(ids.includes("14")||ids.includes("878"))) expanded.push("10765");
+  if(media==="movie"&&ids.includes("10765")) expanded.push("14","878");
   return [...new Set(expanded)];
 }
 // DoramasFlix's genre slugs describe the catalogue's source classification.
