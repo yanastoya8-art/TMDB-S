@@ -151,6 +151,7 @@ export function normalizeMappedBrowseResult(item,details,media){
   if(snapshot.languageReactorMapped===true) result.languageReactorMapped=true;
   return Object.fromEntries(Object.entries(result).filter(([,value])=>value!==undefined));
 }
+// Regression: keep the mapped-genre eligibility path observable in the deployed Worker.
 // Keep genre IDs captured in the Language Reactor-to-TMDB mapping as a
 // separate eligibility source. TMDB detail responses can omit genres that
 // were present when the verified Language Reactor title was mapped.
