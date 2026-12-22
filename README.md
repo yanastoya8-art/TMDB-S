@@ -51,7 +51,7 @@ The tester lets you change media type, sorting, year, rating, runtime, genres, o
 The TV endpoint excludes anime using TMDB animation genre metadata, TV
 `origin_country`, movie production countries, original language, and explicit
 anime keywords. Japanese, Chinese, and Korean animation is routed out of the
-ordinary TV results; Western animation remains eligible when it passes the
+ordinary TV results; Western animation remains eligible when it passes the selected requirements.
 
 Spanish Dubbed Catalogue
 
