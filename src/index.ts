@@ -148,7 +148,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
           JSON.stringify({requestedPage:page,returnedPage,totalPages,resultCount:rows?.length??null,
             malformedRows:malformedRows.slice(0,8)}).slice(0,900));
       }
-      return {pages:[data]};
+      return {pages:[data],languageReactorGenreDiagnostics:Array.isArray(data.languageReactorGenreDiagnostics)?data.languageReactorGenreDiagnostics:[],mappedBrowseDebug:data.mappedBrowseDebug??null};
     }catch(error){
       lastError=error instanceof Error?error:new Error(String(error));
       if(attempt<2) await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));
@@ -745,6 +745,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       return {cursor:job.cursor,pages:job.pages,offset:job.offset,data};
     }));
     for(const entry of wave) {
+      if(entry.cursor.source==="seriesyonkis"&&Array.isArray(entry.data.languageReactorGenreDiagnostics)) {
+        languageReactorGenreDiagnostics=entry.data.languageReactorGenreDiagnostics;
+      }
       const pageResults=Array.isArray(entry.data.pages)?entry.data.pages:[];
       for(const pageResult of pageResults) {
         seriesYonkisChecks+=Math.max(0,Number(pageResult.seriesYonkisChecks||0));
