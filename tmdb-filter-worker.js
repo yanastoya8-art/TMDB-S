@@ -267,12 +267,14 @@ async function scanSeriesYonkis(body,media,env){
   // Page boundaries must be calculated after every eligibility check. Taking
   // a raw 20-item slice first lets rejected genre/rating/runtime candidates
   // consume slots and pushes newer qualifying titles onto later pages.
-  const eligibleBeforePage=page*20;
+  const startOffset=Math.max(0,Number(body.offset)||0);
+  const batchSize=8;
+  const endOffset=Math.min(unique.length,startOffset+batchSize);
   const results=[];
   let checks=0,matches=0,doramasFlixMatches=0,languageReactorMatches=0;
   let scanned=0;
   const minRating=Number(params.get("vote_average.gte")||0);
-  for(let offset=0;offset<unique.length&&results.length<eligibleBeforePage;offset+=8){
+  for(let offset=startOffset;offset<endOffset;offset+=8){
     const batchItems=unique.slice(offset,offset+8);
     const detailRows=await Promise.all(batchItems.map(item=>tmdbDetails(media,item.id,env,"browse")));
     const checked=await Promise.all(batchItems.map((item,index)=>evaluate({
@@ -314,9 +316,10 @@ async function scanSeriesYonkis(body,media,env){
       .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>
         normalizeMappedBrowseResult(item,detailRows[index]||{},media)));
   }
-  const totalPages=Math.max(1,Math.ceil(unique.length/20));
-  const pageResults=results.slice((page-1)*20,page*20);
-  const batch=unique.slice(0,scanned);
+  const totalPages=1;
+  const pageResults=results;
+  const scanComplete=endOffset>=unique.length;
+  const batch=unique.slice(startOffset,endOffset);
   const boundaryValues=batch.map(item=>seriesYonkisSortValue(item,sortField,media)).filter(value=>value!==""&&value!==undefined);
   const sortBoundary=boundaryValues.length?boundaryValues.reduce((best,value)=>{
     const comparison=typeof best==="number"&&typeof value==="number"?value-best:String(value).localeCompare(String(best),undefined,{sensitivity:"base"});
@@ -340,7 +343,7 @@ async function scanSeriesYonkis(body,media,env){
       excludedGenreIds:excludeGenres
     }: {id,found:false};
   });
-  return {page,total_pages:totalPages,total_results:unique.length,eligible_scanned:results.length,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results:pageResults};
+  return {page:1,total_pages:totalPages,total_results:unique.length,eligible_scanned:results.length,nextOffset:endOffset,scanComplete,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results:pageResults};
 }
 async function hasSpanishDub(media,item,env){
   const key=media+":"+String(item.id);
