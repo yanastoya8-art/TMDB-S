@@ -318,7 +318,7 @@ async function scanSeriesYonkis(body,media,env){
       .filter(({item})=>eligibleIds.has(String(item.id))).map(({item,index})=>
         normalizeMappedBrowseResult(item,detailRows[index]||{},media)));
   }
-  const totalPages=Math.max(1,Math.ceil(unique.length/batchSize));
+  const totalPages=Math.max(1,Math.ceil(unique.length/20));
   const pageResults=results;
   const nextOffset=Math.min(endOffset,startOffset+scanned);
   const targetReached=mappedEligibleCount+results.length>=mappedTargetCount;
