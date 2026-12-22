@@ -259,17 +259,25 @@ jobs:
           });
           let myDemon = null;
           let myDemonFoundPage = null;
+          let myDemonLastPageDiagnostics = null;
           for (let page = 1; page <= 10 && !myDemon; page++) {
             const pageParams = new URLSearchParams(myDemonParams);
             pageParams.set("page", String(page));
             const pageResult = await getComplete("/api/eclipse/tv", pageParams, "Language Reactor My Demon Fantasy page " + page);
+            myDemonLastPageDiagnostics = {
+              page,
+              ids: pageResult.body.results.map(x => String(x.id)),
+              languageReactorMatches: pageResult.body.languageReactorMatches,
+              genreDiagnostics: pageResult.body.languageReactorGenreDiagnostics,
+              hasMore: pageResult.body.has_more
+            };
             myDemon = pageResult.body.results.find(x => String(x.id) === "218539") || null;
             if (myDemon) myDemonFoundPage = page;
             if (!pageResult.body.has_more) break;
           }
           if (!myDemon) {
-            throw new Error("Language Reactor My Demon was missing from the first 10 Drama pages: " +
-              JSON.stringify({health:seriesYonkis.myDemonDiagnostics,genreDiagnostics:pageResult?.body?.languageReactorGenreDiagnostics}));
+            throw new Error("Language Reactor My Demon was missing from the first 10 Fantasy pages: " +
+              JSON.stringify({health:seriesYonkis.myDemonDiagnostics,lastPage:myDemonLastPageDiagnostics}));
           }
           console.log("PASS Language Reactor My Demon Fantasy browse:", myDemon.name, myDemon.original_language,
             "page=" + myDemonFoundPage, "genres=" + JSON.stringify(myDemon.genre_ids));
