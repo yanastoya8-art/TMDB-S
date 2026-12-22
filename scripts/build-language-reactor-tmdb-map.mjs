@@ -166,7 +166,7 @@ function languageReactorGenreIds(labels, media) {
   const tv = { action:10759, adventure:10759, animation:16, comedy:35, crime:80, documentary:99, drama:18, family:10751, kids:10762, mystery:9648, news:10763, reality:10764, romance:10749, soap:10766, talk:10767, 'talk show':10767, 'sci fi':10765, 'science fiction':10765, fantasy:10765, 'sci fi and fantasy':10765, 'sci fi fantasy':10765, western:37, 'war and politics':10768 };
   const movie = { action:28, adventure:12, animation:16, comedy:35, crime:80, documentary:99, drama:18, family:10751, fantasy:14, history:36, horror:27, music:10402, mystery:9648, romance:10749, 'science fiction':878, 'sci fi':878, thriller:53, war:10752, western:37 };
   const aliases = media === 'tv' ? tv : movie;
-  const normalize = value => String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
+  const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
   return [...new Set((Array.isArray(labels) ? labels : []).map(normalize).map(label => aliases[label]).filter(Number.isInteger))];
 }
 async function findByExactTitle(media, entry) {
