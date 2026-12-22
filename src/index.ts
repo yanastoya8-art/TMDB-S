@@ -630,6 +630,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   let seriesYonkisChecks=Number(seed?.seriesYonkisChecks||0), seriesYonkisMatches=Number(seed?.seriesYonkisMatches||0);
   let doramasFlixMatches=Number(seed?.doramasFlixMatches||0);
   let languageReactorMatches=Number(seed?.languageReactorMatches||0);
+  let languageReactorGenreDiagnostics:any[]=[];
   let countryWaveOffset=Math.max(0,Number(seed?.countryWaveOffset||0));
   const sortMatch=normalizedSort.match(/^([a-z_]+)\.(asc|desc)$/);
   const sortField=sortMatch?.[1]||"";
@@ -750,6 +751,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
         seriesYonkisMatches+=Math.max(0,Number(pageResult.seriesYonkisMatches||0));
         doramasFlixMatches+=Math.max(0,Number(pageResult.doramasFlixMatches||0));
         languageReactorMatches+=Math.max(0,Number(pageResult.languageReactorMatches||0));
+        if(Array.isArray(pageResult.languageReactorGenreDiagnostics)) {
+          languageReactorGenreDiagnostics=pageResult.languageReactorGenreDiagnostics;
+        }
         if(!firstData) firstData={results:[],total_pages:Number(pageResult.total_pages||1),total_results:0};
         entry.cursor.totalPages=Math.min(MAX_TMDB_PAGES_PER_YEAR,Math.max(1,Number(pageResult.total_pages||1)));
         entry.cursor.totalResults=Number(pageResult.total_results||0);
@@ -813,7 +817,8 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     total_pages:hasMore?Math.max(logicalPage+1,eligibleTotalPages):eligibleTotalPages,
     total_results:totalKnown,page:logicalPage,per_page:30,has_more:hasMore,
     partial:!pageScanComplete||(results.length<30&&hasMore),
-    tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,languageReactorMatches,countriesScanned:media==="tv"?countryInclude:[],
+    tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,languageReactorMatches,
+    languageReactorGenreDiagnostics,countriesScanned:media==="tv"?countryInclude:[],
     yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
     ...(bool(q.get("debugScan"))?{scanDebug:{logicalPage,seedPublishedCount:Array.isArray(seed?.publishedIds)?seed.publishedIds.length:0,previousPublishedCount:Array.isArray(previousSeedDebug?.publishedIds)?previousSeedDebug.publishedIds.length:0,previousPublishedAfterCount:Array.isArray(previousSeedDebug?.publishedIdsAfterPage)?previousSeedDebug.publishedIdsAfterPage.length:0,previousPageComplete:previousSeedDebug?.pageComplete??null,publishedCount:publishedIds.size,resultIds:results.map(item=>String(item.id))}}:{}),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,doramasFlixSpanishDubFallback:media==="tv",animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
