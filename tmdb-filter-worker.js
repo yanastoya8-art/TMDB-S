@@ -805,12 +805,6 @@ export default {
           ...darkDetails,id:70523,genre_ids:(darkDetails.genres||[]).map(g=>g.id),
           first_air_date:darkDetails.first_air_date,origin_country:darkDetails.origin_country,seriesyonkisMapped:true
         },"tv",env,[],["US","GB","CA","AU","MX","ES","AR","CU"],["en","es"],[],"US",13,99,false,20,false);
-        const squidGameCrimeProbe=await scanSeriesYonkis({
-          params:"sort_by=popularity.desc&first_air_date.gte=2021-01-01&first_air_date.lte=2021-12-31&vote_average.gte=6&with_genres=80",
-          page:1,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
-          languageInclude:["en","es"],languageExclude:[],certCountry:"US",minAgeRating:13,maxAgeRating:99,
-          hideAllAges:false,minRuntime:20,ignoreLanguage:false
-        },"tv",env);
         const darkProbe=await scanSeriesYonkis({
           params:"sort_by=first_air_date.asc&first_air_date.gte=2017-12-01&first_air_date.lte=2017-12-01&vote_average.gte=6",
           page:1,countryInclude:["US","GB","CA","AU","MX","ES","AR","CU"],countryExclude:[],
@@ -844,11 +838,6 @@ export default {
             companies:(details.production_companies||[]).map(c=>c.name)};
         }));
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
-          squidGameCrimeProbe:{
-            diagnostics:squidGameCrimeProbe.languageReactorGenreDiagnostics,
-            returned:squidGameCrimeProbe.results?.some(item=>String(item.id)==="93405"),
-            totalResults:squidGameCrimeProbe.total_results
-          },
           squidGameGenreMerge:squidGameGenreMerge?{
             seriesYonkisMapped:squidGameGenreMerge.seriesyonkisMapped,
             languageReactorMapped:squidGameGenreMerge.languageReactorMapped,
