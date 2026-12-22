@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Run mapped-browse unit tests
+        run: node --test tests/*.test.mjs
       - name: Smoke-test live catalogue filters and pagination
         env:
           BASE_URL: https://tmdb-proxy-s.yana-stoya8.workers.dev
