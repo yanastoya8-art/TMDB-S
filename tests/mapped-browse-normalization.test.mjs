@@ -140,7 +140,7 @@ test("uses valid snapshot fallbacks and drops malformed optional values", () => 
   assert.equal("seasons" in result, false);
 });
 
-import { doramasFlixSourceGenreIds, languageReactorSourceGenreIds, mergeLanguageReactorGenreMetadata } from "../tmdb-filter-worker.js";
+import { doramasFlixSourceGenreIds, expandFantasyGenreIds, languageReactorSourceGenreIds, mergeLanguageReactorGenreMetadata } from "../tmdb-filter-worker.js";
 
 test("uses DoramasFlix fantasy classification as mapped-title eligibility metadata", () => {
   for (const id of [278927, 240442]) {
@@ -281,4 +281,25 @@ test("merges Language Reactor genres into a title already mapped by SeriesYonkis
   assert.equal(merged.languageReactorMapped, true);
   assert.deepEqual(merged.languageReactorGenres, ["Action", "Crime", "Drama"]);
   assert.deepEqual(languageReactorSourceGenreIds(merged), [10759, 80, 18]);
+});
+
+
+test("matches the Fantasy selection across TMDB TV and movie genre IDs", () => {
+  assert.deepEqual(expandFantasyGenreIds("tv", ["14", "18"]), ["14", "18", "10765"]);
+  assert.deepEqual(expandFantasyGenreIds("tv", ["10765"]), ["10765"]);
+  assert.deepEqual(expandFantasyGenreIds("movie", ["10765", "18"]), ["10765", "18", "14"]);
+  assert.deepEqual(expandFantasyGenreIds("movie", ["14"]), ["14"]);
+});
+
+test("Language Reactor My Demon Fantasy classification matches the TV Fantasy filter", () => {
+  const myDemon = {
+    id: 218539,
+    languageReactorMapped: true,
+    languageReactorGenres: ["Comedy", "Drama", "Fantasy"],
+    languageReactorGenreIds: [35, 18, 10765],
+    genre_ids: [18, 35]
+  };
+  const selectedFantasy = expandFantasyGenreIds("tv", ["14"]);
+  const sourceGenres = languageReactorSourceGenreIds(myDemon).map(String);
+  assert.equal(selectedFantasy.some(id => sourceGenres.includes(id)), true);
 });
