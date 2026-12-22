@@ -170,6 +170,7 @@ export function expandFantasyGenreIds(media, values){
   const ids=(Array.isArray(values)?values:String(values||"").split(/[|,]/))
     .map(value=>String(value).trim()).filter(Boolean);
   const expanded=[...ids];
+  // TV genre inclusion uses OR semantics, so either movie-side category must add the combined TV ID.
   if(media==="tv"&&(ids.includes("14")||ids.includes("878"))) expanded.push("10765");
   if(media==="movie"&&ids.includes("10765")) expanded.push("14","878");
   return [...new Set(expanded)];
