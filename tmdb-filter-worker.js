@@ -134,7 +134,7 @@ export function normalizeMappedBrowseResult(item,details,media){
         (Array.isArray(detail.genre_ids)?detail.genre_ids:snapshot.genre_ids);
       if(!Array.isArray(raw)) return undefined;
       const tmdbIds=raw.map(value=>Number(value)).filter(value=>Number.isInteger(value)&&value>0&&value<=2147483647);
-      return [...new Set([...tmdbIds,...doramasFlixSourceGenreIds(snapshot)])];
+      return [...new Set([...tmdbIds,...doramasFlixSourceGenreIds(snapshot),...languageReactorSourceGenreIds(snapshot)])];
     })()
   };
   if(media==="movie"){
@@ -150,6 +150,15 @@ export function normalizeMappedBrowseResult(item,details,media){
   if(snapshot.doramasflixMapped===true) result.doramasflixMapped=true;
   if(snapshot.languageReactorMapped===true) result.languageReactorMapped=true;
   return Object.fromEntries(Object.entries(result).filter(([,value])=>value!==undefined));
+}
+// Keep genre IDs captured in the Language Reactor-to-TMDB mapping as a
+// separate eligibility source. TMDB detail responses can omit genres that
+// were present when the verified Language Reactor title was mapped.
+export function languageReactorSourceGenreIds(item){
+  if(item?.languageReactorMapped!==true) return [];
+  const raw=Array.isArray(item.languageReactorGenreIds)?item.languageReactorGenreIds:
+    Array.isArray(item.genre_ids)?item.genre_ids:[];
+  return [...new Set(raw.map(Number).filter(id=>Number.isInteger(id)&&id>0&&id<=2147483647))];
 }
 // DoramasFlix's genre slugs describe the catalogue's source classification.
  // TMDB sometimes labels the same fantasy dorama only as Drama, so use these
@@ -262,7 +271,11 @@ async function scanSeriesYonkis(body,media,env){
       if(rating<minRating) return false;
       const tmdbGenres=(Array.isArray(details.genres)?details.genres.map(genre=>String(genre.id)):
         Array.isArray(item.genre_ids)?item.genre_ids.map(String):[]);
-      const genres=[...new Set([...tmdbGenres,...doramasFlixSourceGenreIds(item).map(String)])];
+      const genres=[...new Set([
+        ...tmdbGenres,
+        ...doramasFlixSourceGenreIds(item).map(String),
+        ...languageReactorSourceGenreIds(item).map(String)
+      ])];
       // Include selections use OR semantics, while any excluded genre always
       // wins, including when a title also matches an included/source genre.
       if(includeGenres.length&&!includeGenres.some(id=>genres.includes(id))) return false;
