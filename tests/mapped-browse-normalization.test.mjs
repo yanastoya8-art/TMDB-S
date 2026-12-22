@@ -140,7 +140,7 @@ test("uses valid snapshot fallbacks and drops malformed optional values", () => 
   assert.equal("seasons" in result, false);
 });
 
-import { doramasFlixSourceGenreIds, languageReactorSourceGenreIds } from "../tmdb-filter-worker.js";
+import { doramasFlixSourceGenreIds, languageReactorSourceGenreIds, mergeLanguageReactorGenreMetadata } from "../tmdb-filter-worker.js";
 
 test("uses DoramasFlix fantasy classification as mapped-title eligibility metadata", () => {
   for (const id of [278927, 240442]) {
@@ -266,4 +266,19 @@ test("prefers explicit Language Reactor source genre IDs over TMDB snapshot genr
     id: 93405, name: "Squid Game", genres: [{ id: 18 }]
   }, "tv");
   assert.deepEqual(result.genre_ids, [18, 10759, 9648]);
+});
+
+
+test("merges Language Reactor genres into a title already mapped by SeriesYonkis", () => {
+  const merged = mergeLanguageReactorGenreMetadata({
+    id: 93405, title: "Squid Game", seriesyonkisMapped: true,
+    languageReactorMapped: false, genre_ids: [10759, 9648, 18]
+  }, {
+    id: 93405, languageReactorGenres: ["Action", "Crime", "Drama"],
+    languageReactorGenreIds: [10759, 80, 18]
+  });
+  assert.equal(merged.seriesyonkisMapped, true);
+  assert.equal(merged.languageReactorMapped, true);
+  assert.deepEqual(merged.languageReactorGenres, ["Action", "Crime", "Drama"]);
+  assert.deepEqual(languageReactorSourceGenreIds(merged), [10759, 80, 18]);
 });
