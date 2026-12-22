@@ -883,6 +883,38 @@ export default {
     let body;try{body=await request.json();}catch{return Response.json({error:"Invalid JSON"},{status:400});}
     const media=body.media==="movie"?"movie":"tv";
     if(!env.TMDB_API_KEY)return Response.json({error:"TMDB_API_KEY secret is missing."},{status:500});
+    if(url.pathname==="/search-title") {
+      const query=String(body.query||"").trim();
+      if(!query||query.length>200) return Response.json({error:"A title query between 1 and 200 characters is required."},{status:400});
+      const requestedMedia=new Set((Array.isArray(body.mediaTypes)?body.mediaTypes:["movie","tv"])
+        .map(value=>String(value).toLowerCase()).filter(value=>value==="movie"||value==="tv"));
+      if(!requestedMedia.size) return Response.json({acceptedIds:[],checked:0});
+      const mappingByMedia=await Promise.all([...requestedMedia].map(async media=>[media,await loadSeriesYonkisTmdbMap(media,env)]));
+      const mappedByMedia=new Map(mappingByMedia.map(([media,mapping])=>[media,new Set((mapping.entries||[]).map(item=>String(item.id)))]));
+      const acceptedIds=[];
+      let checked=0;
+      let totalPages=1;
+      for(let page=1;page<=Math.min(5,totalPages);page++){
+        const searchURL=new URL("https://api.themoviedb.org/3/search/multi");
+        searchURL.searchParams.set("api_key",env.TMDB_API_KEY);
+        searchURL.searchParams.set("query",query);
+        searchURL.searchParams.set("include_adult","false");
+        searchURL.searchParams.set("page",String(page));
+        const response=await fetch(searchURL,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12_000)});
+        if(!response.ok) return Response.json({error:"TMDB title search HTTP "+response.status},{status:502});
+        const payload=await response.json();
+        totalPages=Math.max(1,Math.min(5,Number(payload.total_pages)||1));
+        for(const item of Array.isArray(payload.results)?payload.results:[]){
+          const media=String(item.media_type||"").toLowerCase();
+          if(!requestedMedia.has(media)||!item.id) continue;
+          checked++;
+          const native=["en","es"].includes(normalizeLanguage(item.original_language));
+          if(native||(mappedByMedia.get(media)?.has(String(item.id))??false)) acceptedIds.push(media+":"+String(item.id));
+        }
+      }
+      return Response.json({acceptedIds:[...new Set(acceptedIds)],checked,pagesScanned:Math.min(5,totalPages)},
+        {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+    }
     if(url.pathname==="/search-verify") {
       const items=Array.isArray(body.items)?body.items:[];
       if(items.length>100) return Response.json({error:"Search verification accepts at most 100 candidates."},{status:400});
