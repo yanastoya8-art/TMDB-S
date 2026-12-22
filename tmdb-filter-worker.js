@@ -160,6 +160,18 @@ export function languageReactorSourceGenreIds(item){
     Array.isArray(item.genre_ids)?item.genre_ids:[];
   return [...new Set(raw.map(Number).filter(id=>Number.isInteger(id)&&id>0&&id<=2147483647))];
 }
+
+// The app can send the movie Fantasy ID (14) for a TV genre selection,
+// while TMDB represents TV fantasy under the combined Sci-Fi & Fantasy ID
+// (10765). Treat these as equivalent only for the cross-media Fantasy filter.
+export function expandFantasyGenreIds(media, values){
+  const ids=(Array.isArray(values)?values:String(values||"").split(/[|,]/))
+    .map(value=>String(value).trim()).filter(Boolean);
+  const expanded=[...ids];
+  if(media==="tv"&&ids.includes("14")) expanded.push("10765");
+  if(media==="movie"&&ids.includes("10765")) expanded.push("14");
+  return [...new Set(expanded)];
+}
 // DoramasFlix's genre slugs describe the catalogue's source classification.
  // TMDB sometimes labels the same fantasy dorama only as Drama, so use these
  // trusted source genres for mapped-title eligibility without rewriting the
@@ -222,8 +234,8 @@ async function scanSeriesYonkis(body,media,env){
   const desc=direction==="desc";
   const minDate=params.get(media==="movie"?"primary_release_date.gte":"first_air_date.gte")||"";
   const maxDate=params.get(media==="movie"?"primary_release_date.lte":"first_air_date.lte")||"";
-  const includeGenres=(params.get("with_genres")||"").split(/[|,]/).filter(Boolean);
-  const excludeGenres=(params.get("without_genres")||"").split(/[|,]/).filter(Boolean);
+  const includeGenres=expandFantasyGenreIds(media,(params.get("with_genres")||"").split(/[|,]/));
+  const excludeGenres=expandFantasyGenreIds(media,(params.get("without_genres")||"").split(/[|,]/));
   const preferredCountries=(body.countryInclude||[]).map(value=>String(value).toUpperCase());
   const candidates=mappedEntries.filter(item=>{
     const native=["en","es"].includes(normalizeLanguage(item.original_language));
