@@ -723,13 +723,6 @@ export default {
             movie:{snapshot:Number(movie.snapshotCount||0),mapped:Number(movie.mappedCount||movie.entries?.length||0),unmatched:Number(movie.unmatchedCount||0),requestFailures:Number(movie.requestFailureCount||0),
               mappingMethodCounts:movie.mappingMethodCounts||{}}
           },
-          squidGameGenreMerge:squidGameGenreMerge?{
-            seriesYonkisMapped:squidGameGenreMerge.seriesyonkisMapped,
-            languageReactorMapped:squidGameGenreMerge.languageReactorMapped,
-            sourceGenres:squidGameGenreMerge.languageReactorGenres||[],
-            sourceGenreIds:languageReactorSourceGenreIds(squidGameGenreMerge),
-            tmdbGenreIds:squidGameGenreMerge.genre_ids||[]
-          }:null,
           knownMatches:{
             darkTv:find(tv.entries||[],"Dark"),
             squidGameTv:find(tv.entries||[],"Squid Game"),
@@ -817,6 +810,13 @@ export default {
             companies:(details.production_companies||[]).map(c=>c.name)};
         }));
         return Response.json({ok:true,source:"SeriesYonkis",counts:{tv:tv.length,movies:movie.length},
+          squidGameGenreMerge:squidGameGenreMerge?{
+            seriesYonkisMapped:squidGameGenreMerge.seriesyonkisMapped,
+            languageReactorMapped:squidGameGenreMerge.languageReactorMapped,
+            sourceGenres:squidGameGenreMerge.languageReactorGenres||[],
+            sourceGenreIds:languageReactorSourceGenreIds(squidGameGenreMerge),
+            tmdbGenreIds:squidGameGenreMerge.genre_ids||[]
+          }:null,
           knownMatches:{darkTv:dark,gladiatorMovie:gladiator,foreignLanguageHeroMovie:hero},
           darkEligibility,darkReturned,darkProbeCount:darkProbe.results?.length||0,
           noTailEligibility,
