@@ -528,10 +528,14 @@ function isAnime(item,details,media){
   const origin=normalizeLanguage(details.original_language||item.original_language);
   const keywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
     .map(k=>String(k.name||"").toLowerCase());
-  const animeKeyword=keywords.some(k=>/\banime\b|japanese animation|anime series|anime film|animation from japan/.test(k));
-  // Japanese origin is read from both TV origin_country and movie production
-  // countries. Do not classify all animation as anime: require a Japanese
-  // origin/language or explicit anime metadata.
+  const animeKeyword=keywords.some(k=>/\\banime\\b|japanese animation|anime series|anime film|animation from japan/.test(k));
+  // Native English- and Spanish-language titles belong in the regular TMDB
+  // catalogue even when TMDB tags them as "anime" or "anime inspired".
+  // Anime dub qualification is separate; a broad keyword must not override
+  // native-language eligibility in the regular catalogue.
+  if(origin==="en"||origin==="es") return false;
+  // For non-native titles, retain explicit anime metadata and the existing
+  // Japanese/Chinese/Korean animation-origin classification.
   return animeKeyword || (isAnimation && (origin==="ja"||countries.some(c=>["JP","CN","KR"].includes(c))));
 }
 // Normalize TMDB certification labels from different countries into a conservative age floor.
