@@ -307,6 +307,27 @@ jobs:
           console.log("PASS Language Reactor-only movie browse:", forgotten.title || forgotten.name,
             forgotten.original_language, "matches=" + languageReactorMovie.body.languageReactorMatches);
 
+          const languageReactorMovieCrimeParams = new URLSearchParams({
+            sort_by: "popularity.desc", yearFrom: "2018", yearTo: "2018",
+            minRating: "6", minVotes: "1", minRuntime: "20",
+            minAgeRating: "13", maxAgeRating: "99", hideAllAges: "1",
+            certificationCountry: "US", languageInclude: "en,es",
+            countryInclude: "US|GB|CA|AU|MX|ES|AR|CU",
+            genreInclude: "crime", page: "1"
+          });
+          let burning = null;
+          for (let page = 1; page <= 10 && !burning; page++) {
+            const pageParams = new URLSearchParams(languageReactorMovieCrimeParams);
+            pageParams.set("page", String(page));
+            const pageResult = await getComplete("/api/eclipse/movies", pageParams, "Language Reactor movie Crime genre page " + page);
+            burning = pageResult.body.results.find(x => String(x.id) === "491584") || null;
+            if (!pageResult.body.has_more) break;
+          }
+          if (!burning) {
+            throw new Error("Burning was rejected by the Crime movie genre filter despite Language Reactor marking it Crime.");
+          }
+          console.log("PASS Language Reactor-only movie Crime genre eligibility:", burning.title, burning.original_language);
+
           // Regression: the combined Fantasy + Science Fiction selection must
           // retain SeriesYonkis-mapped foreign-language shows across logical
           // pages, not only when the test narrows the year to one known title.
