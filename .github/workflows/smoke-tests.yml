@@ -153,6 +153,11 @@ jobs:
               !seriesYonkis.knownMatches?.darkTv || !seriesYonkis.knownMatches?.gladiatorMovie || !seriesYonkis.knownMatches?.foreignLanguageHeroMovie) {
             throw new Error("SeriesYonkis catalogues or known title matching failed: " + JSON.stringify(seriesYonkis));
           }
+          if (!seriesYonkis.squidGameGenreMerge?.languageReactorMapped ||
+              !seriesYonkis.squidGameGenreMerge?.sourceGenreIds?.includes(80)) {
+            throw new Error("Language Reactor genres were not merged into the existing SeriesYonkis Squid Game row: " +
+              JSON.stringify(seriesYonkis.squidGameGenreMerge));
+          }
           console.log("PASS SeriesYonkis TV/movie catalogues and Dark/Gladiator/Hero matches:", JSON.stringify(seriesYonkis));
           const allOfUsHealth = (seriesYonkis.kDramaDiagnostics || []).find(x => String(x.id) === "99966");
           const sweetHomeHealth = (seriesYonkis.kDramaDiagnostics || []).find(x => String(x.id) === "96648");
