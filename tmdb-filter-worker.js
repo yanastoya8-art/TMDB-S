@@ -319,22 +319,24 @@ async function scanSeriesYonkis(body,media,env){
     const comparison=typeof best==="number"&&typeof value==="number"?value-best:String(value).localeCompare(String(best),undefined,{sensitivity:"base"});
     return desc?(comparison<0?value:best):(comparison>0?value:best);
   }):null;
-  const squidGameCandidateIndex=unique.findIndex(item=>String(item.id)==="93405");
-  const squidGameCandidate=squidGameCandidateIndex>=0?unique[squidGameCandidateIndex]:mappedEntries.find(item=>String(item.id)==="93405");
-  const languageReactorGenreDiagnostics=squidGameCandidate?{
-    candidate:squidGameCandidateIndex>=0,
-    candidateIndex:squidGameCandidateIndex,
-    candidatePage:squidGameCandidateIndex>=0?Math.floor(squidGameCandidateIndex/20)+1:null,
-    seriesYonkisMapped:squidGameCandidate.seriesyonkisMapped===true,
-    languageReactorMapped:squidGameCandidate.languageReactorMapped===true,
-    originalLanguage:squidGameCandidate.original_language,
-    releaseDate:squidGameCandidate.release_date,
-    sourceGenres:squidGameCandidate.languageReactorGenres||[],
-    sourceGenreIds:languageReactorSourceGenreIds(squidGameCandidate),
-    tmdbGenreIds:squidGameCandidate.genre_ids||[],
-    selectedGenreIds:includeGenres,
-    excludedGenreIds:excludeGenres
-  }:null;
+  const languageReactorGenreDiagnostics=["218539","93405","491584"].map(id=>{
+    const candidateIndex=unique.findIndex(item=>String(item.id)===id);
+    const item=candidateIndex>=0?unique[candidateIndex]:mappedEntries.find(row=>String(row.id)===id);
+    return item?{
+      id,candidate:candidateIndex>=0,candidateIndex,
+      candidatePage:candidateIndex>=0?Math.floor(candidateIndex/20)+1:null,
+      seriesYonkisMapped:item.seriesyonkisMapped===true,
+      doramasflixMapped:item.doramasflixMapped===true,
+      languageReactorMapped:item.languageReactorMapped===true,
+      originalLanguage:item.original_language,
+      releaseDate:item.release_date,
+      sourceGenres:item.languageReactorGenres||[],
+      sourceGenreIds:languageReactorSourceGenreIds(item),
+      tmdbGenreIds:item.genre_ids||[],
+      selectedGenreIds:includeGenres,
+      excludedGenreIds:excludeGenres
+    }: {id,found:false};
+  });
   return {page,total_pages:totalPages,total_results:unique.length,sortBoundary,seriesYonkisChecks:checks,seriesYonkisMatches:matches,doramasFlixMatches,languageReactorMatches,languageReactorGenreDiagnostics,results};
 }
 async function hasSpanishDub(media,item,env){
