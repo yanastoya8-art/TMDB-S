@@ -251,3 +251,19 @@ test("deduplicates and validates Language Reactor mapped genre IDs", () => {
     genre_ids: [18, "10759", 18, -1, "bad", 0]
   }), [18, 10759]);
 });
+
+
+test("prefers explicit Language Reactor source genre IDs over TMDB snapshot genres", () => {
+  const item = {
+    id: 93405,
+    title: "Squid Game",
+    genre_ids: [18],
+    languageReactorGenreIds: [10759, 9648],
+    languageReactorMapped: true
+  };
+  assert.deepEqual(languageReactorSourceGenreIds(item), [10759, 9648]);
+  const result = normalizeMappedBrowseResult(item, {
+    id: 93405, name: "Squid Game", genres: [{ id: 18 }]
+  }, "tv");
+  assert.deepEqual(result.genre_ids, [18, 10759, 9648]);
+});
