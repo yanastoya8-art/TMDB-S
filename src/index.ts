@@ -157,7 +157,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v111-fresh-first-page";
+const CACHE_VERSION = "catalogue-v112-bounded-mapped-scan";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -727,7 +727,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
-      const payload={media,params:p.toString(),
+      const payload={media,params:p.toString(),mappedEligibleCount:eligible.filter(item=>item?.seriesyonkisMapped===true||item?.doramasflixMapped===true||item?.languageReactorMapped===true).length,mappedTargetCount:logicalPage*20,
         countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming};
       // The SeriesYonkis stream is specifically the fallback for titles whose
       // original language is NOT English/Spanish. Reusing Discover's
