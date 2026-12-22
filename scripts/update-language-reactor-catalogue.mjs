@@ -75,6 +75,22 @@ async function fetchDocs(media, offset) {
 function normalizeLanguage(value) {
   return String(value || "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
 }
+function flattenGenreLabels(value) {
+  if (value == null) return [];
+  if (Array.isArray(value)) return value.flatMap(flattenGenreLabels);
+  if (typeof value === "string" || typeof value === "number") return String(value).split(/[|,;/]/).map(x => x.trim()).filter(Boolean);
+  if (typeof value === "object") {
+    for (const key of ["name", "title", "label", "genre", "genreName", "name_G"]) {
+      if (value[key] != null) return flattenGenreLabels(value[key]);
+    }
+  }
+  return [];
+}
+function languageReactorGenreLabels(doc, info) {
+  const candidates = [doc?.genres, doc?.genre, doc?.genreNames, doc?.categories, doc?.category, doc?.tags,
+    info?.genres, info?.genre, info?.genreNames, info?.genre_G, info?.genreNames_G, info?.categories, info?.category, info?.tags];
+  return [...new Set(candidates.flatMap(flattenGenreLabels).map(x => x.trim()).filter(Boolean))];
+}
 function toEntry(doc, media) {
   const info = doc?.info || {};
   const originalLanguage = normalizeLanguage(info.original_lang_G);
@@ -97,7 +113,8 @@ function toEntry(doc, media) {
     media,
     dubLanguage: "es",
     sourceType: "Netflix",
-    sourceDocId: String(doc.diocoDocId || "")
+    sourceDocId: String(doc.diocoDocId || ""),
+    languageReactorGenres: languageReactorGenreLabels(doc, info)
   };
 }
 
