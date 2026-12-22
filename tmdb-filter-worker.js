@@ -528,7 +528,7 @@ function isAnime(item,details,media){
   const origin=normalizeLanguage(details.original_language||item.original_language);
   const keywords=(media==="movie"?(details.keywords?.keywords||[]):(details.keywords?.results||[]))
     .map(k=>String(k.name||"").toLowerCase());
-  const animeKeyword=keywords.some(k=>/\\banime\\b|japanese animation|anime series|anime film|animation from japan/.test(k));
+  const animeKeyword=keywords.some(k=>/\banime\b|japanese animation|anime series|anime film|animation from japan/.test(k));
   // Native English- and Spanish-language titles belong in the regular TMDB
   // catalogue even when TMDB tags them as "anime" or "anime inspired".
   // Anime dub qualification is separate; a broad keyword must not override
