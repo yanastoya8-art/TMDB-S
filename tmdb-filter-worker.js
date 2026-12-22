@@ -192,7 +192,7 @@ function seriesYonkisSortValue(item,field,media){
   const value=Number(item[field]);
   return Number.isFinite(value)?value:0;
 }
-export function mergeLanguageReactorGenres(item,source){
+export function mergeLanguageReactorGenreMetadata(item,source){
   if(!source) return item;
   return {...item,languageReactorMapped:true,
     languageReactorGenres:Array.isArray(source.languageReactorGenres)?source.languageReactorGenres:[],
@@ -205,12 +205,12 @@ async function scanSeriesYonkis(body,media,env){
   const seriesYonkisIds=new Set((payload.entries||[]).map(item=>String(item.id)));
   const doramasFlixIds=new Set((doramasFlixPayload.entries||[]).map(item=>String(item.id)));
   const languageReactorById=new Map((languageReactorPayload.entries||[]).map(item=>[String(item.id),item]));
-  const mergeLanguageReactorGenres=item=>mergeLanguageReactorGenres(item,languageReactorById.get(String(item.id)));
+  const mergeLRGenres=item=>mergeLanguageReactorGenreMetadata(item,languageReactorById.get(String(item.id)));
   const mappedEntries=[
-    ...(payload.entries||[]).map(item=>mergeLanguageReactorGenres({...item,doramasflixMapped:false,seriesyonkisMapped:true,languageReactorMapped:false})),
+    ...(payload.entries||[]).map(item=>mergeLRGenres({...item,doramasflixMapped:false,seriesyonkisMapped:true,languageReactorMapped:false})),
     ...(doramasFlixPayload.entries||[])
       .filter(item=>!seriesYonkisIds.has(String(item.id)))
-      .map(item=>mergeLanguageReactorGenres({...item,doramasflixMapped:true,seriesyonkisMapped:false,languageReactorMapped:false})),
+      .map(item=>mergeLRGenres({...item,doramasflixMapped:true,seriesyonkisMapped:false,languageReactorMapped:false})),
     ...(languageReactorPayload.entries||[])
       .filter(item=>!seriesYonkisIds.has(String(item.id))&&!doramasFlixIds.has(String(item.id)))
       .map(item=>({...item,doramasflixMapped:false,seriesyonkisMapped:false,languageReactorMapped:true}))
