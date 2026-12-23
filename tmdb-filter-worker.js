@@ -9,6 +9,7 @@ const seriesYonkisTmdbMapCache=new Map();
 const doramasFlixTmdbMapCache=new Map();
 const languageReactorTmdbMapCache=new Map();
 const seasonRuntimeCache=new Map();
+const searchTitleCache=new Map();
 const seriesYonkisEdgeCache=globalThis.caches?.default;
 const SERIESYONKIS_TTL=12*60*60*1000;
 function sortDirectionForBoundary(sortBy){return String(sortBy||"").toLowerCase().endsWith(".desc")?"desc":"asc";}
@@ -897,7 +898,11 @@ export default {
       if(!query||query.length>200) return Response.json({error:"A title query between 1 and 200 characters is required."},{status:400});
       const requestedMedia=new Set((Array.isArray(body.mediaTypes)?body.mediaTypes:["movie","tv"])
         .map(value=>String(value).toLowerCase()).filter(value=>value==="movie"||value==="tv"));
-      if(!requestedMedia.size) return Response.json({acceptedIds:[],checked:0});
+      if(!requestedMedia.size) return Response.json({acceptedIds:[],results:[],checked:0});
+      const searchCacheKey=normalizeTitle(query)+"|"+[...requestedMedia].sort().join(",");
+      const cachedSearch=searchTitleCache.get(searchCacheKey);
+      if(cachedSearch&&cachedSearch.expires>Date.now()) return Response.json(cachedSearch.value,
+        {headers:{"cache-control":"public, max-age=60","access-control-allow-origin":"*"}});
       // All three catalogues are Spanish-dub evidence sources. SeriesYonkis
       // and Language Reactor cover both media types; DoramasFlix is TV-only.
       // Keep native English/Spanish TMDB titles eligible independently.
@@ -916,6 +921,7 @@ export default {
       }));
       const mappedByMedia=new Map(mappingByMedia);
       const acceptedIds=[];
+      const acceptedResults=[];
       let checked=0;
       let totalPages=1;
       for(let page=1;page<=Math.min(5,totalPages);page++){
@@ -933,11 +939,17 @@ export default {
           if(!requestedMedia.has(media)||!item.id) continue;
           checked++;
           const native=["en","es"].includes(normalizeLanguage(item.original_language));
-          if(native||(mappedByMedia.get(media)?.has(String(item.id))??false)) acceptedIds.push(media+":"+String(item.id));
+          if(native||(mappedByMedia.get(media)?.has(String(item.id))??false)) {
+            acceptedIds.push(media+":"+String(item.id));
+            acceptedResults.push(item);
+          }
         }
       }
-      return Response.json({acceptedIds:[...new Set(acceptedIds)],checked,pagesScanned:Math.min(5,totalPages)},
-        {headers:{"cache-control":"no-store","access-control-allow-origin":"*"}});
+      const responseBody={acceptedIds:[...new Set(acceptedIds)],results:acceptedResults,checked,pagesScanned:Math.min(5,totalPages)};
+      searchTitleCache.set(searchCacheKey,{value:responseBody,expires:Date.now()+3*60*1000});
+      if(searchTitleCache.size>200) for(const [key,value] of searchTitleCache) if(value.expires<=Date.now()) searchTitleCache.delete(key);
+      return Response.json(responseBody,
+        {headers:{"cache-control":"public, max-age=60","access-control-allow-origin":"*"}});
     }
     if(url.pathname==="/search-verify") {
       const items=Array.isArray(body.items)?body.items:[];
