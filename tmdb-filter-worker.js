@@ -945,6 +945,10 @@ export default {
           const date=String(media==="movie"?item.release_date||"":item.first_air_date||"");
           const year=Number(date.slice(0,4))||0;
           if(year<minYear) continue;
+          const includedYears=(body.filters?.yearInclude||[]).map(Number).filter(Number.isFinite);
+          const excludedYears=(body.filters?.yearExclude||[]).map(Number).filter(Number.isFinite);
+          if(includedYears.length&&!includedYears.includes(year)) continue;
+          if(excludedYears.includes(year)) continue;
           if(Number(item.vote_average||0)<minRating) continue;
           const genreIDs=(Array.isArray(item.genre_ids)?item.genre_ids:[]).map(Number);
           const excludedGenres=new Set([99,10402,10763,10764,10767]);
