@@ -899,7 +899,7 @@ export default {
       const requestedMedia=new Set((Array.isArray(body.mediaTypes)?body.mediaTypes:["movie","tv"])
         .map(value=>String(value).toLowerCase()).filter(value=>value==="movie"||value==="tv"));
       if(!requestedMedia.size) return Response.json({acceptedIds:[],results:[],checked:0});
-      const searchCacheKey=normalizeTitle(query)+"|"+[...requestedMedia].sort().join(",");
+      const searchCacheKey=normalizeTitle(query)+"|"+[...requestedMedia].sort().join(",")+"|"+JSON.stringify(body.filters||{});
       const cachedSearch=searchTitleCache.get(searchCacheKey);
       if(cachedSearch&&cachedSearch.expires>Date.now()) return Response.json(cachedSearch.value,
         {headers:{"cache-control":"public, max-age=60","access-control-allow-origin":"*"}});
