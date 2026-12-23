@@ -1,0 +1,53 @@
+name: Verify provider-owned TMDB title search
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tmdb-filter-worker.js"
+      - ".github/workflows/title-search-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  title-search:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Smoke-test TMDB-S title discovery and eligibility
+        run: |
+          node --input-type=module <<'NODE'
+          const response = await fetch("https://tmdb-filter-s.yana-stoya8.workers.dev/search-title", {
+            method: "POST",
+            headers: { "content-type": "application/json", "accept": "application/json" },
+            body: JSON.stringify({
+              query: "Breaking Bad",
+              mediaTypes: ["tv"],
+              filters: {
+                minimumYear: 1994, minimumRating: 6,
+                minRuntime: 20, minAgeRating: 13, maxAgeRating: 99,
+                hideAllAges: true, certCountry: "US",
+                countryInclude: ["US", "GB", "CA", "AU", "MX", "ES", "AR", "CU"],
+                countryExclude: [], languageInclude: ["en", "es"], languageExclude: [],
+                genreInclude: [], genreExclude: [], yearInclude: [], yearExclude: []
+              }
+            }),
+            signal: AbortSignal.timeout(90000)
+          });
+          const raw = await response.text();
+          let body;
+          try { body = JSON.parse(raw); }
+          catch { throw new Error("TMDB-S title search returned non-JSON HTTP " + response.status + ": " + raw.slice(0, 1000)); }
+          if (!response.ok || !Array.isArray(body.results) ||
+              !body.results.some(item => String(item.id) === "1396" && item.media_type === "tv")) {
+            throw new Error("TMDB-S did not return the eligible Breaking Bad title: " + JSON.stringify(body).slice(0, 2000));
+          }
+          if (body.results.some(item => item.media_type !== "tv" ||
+              Number(String(item.first_air_date || "").slice(0, 4)) < 1994 ||
+              Number(item.vote_average || 0) < 6)) {
+            throw new Error("TMDB-S title search returned a result outside the requested media/year/rating policy.");
+          }
+          console.log("PASS provider-owned TMDB title search:", body.results.length,
+            "eligible TV results; pages=" + body.pagesScanned);
+          NODE
