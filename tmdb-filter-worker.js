@@ -912,12 +912,11 @@ export default {
           loadLanguageReactorTmdbMap(media,env),
           media==="tv"?loadDoramasFlixTmdbMap(env):Promise.resolve({entries:[]})
         ]);
-        const ids=new Set([
-          ...(seriesYonkis.entries||[]),
-          ...(doramasFlix.entries||[]),
-          ...(languageReactor.entries||[])
-        ].map(item=>String(item.id)));
-        return [media,ids];
+        const flags=new Map();
+        for(const item of seriesYonkis.entries||[]) flags.set(String(item.id),{seriesyonkisMapped:true});
+        for(const item of doramasFlix.entries||[]) flags.set(String(item.id),{...(flags.get(String(item.id))||{}),doramasflixMapped:true});
+        for(const item of languageReactor.entries||[]) flags.set(String(item.id),{...(flags.get(String(item.id))||{}),languageReactorMapped:true});
+        return [media,flags];
       }));
       const mappedByMedia=new Map(mappingByMedia);
       const acceptedIds=[];
@@ -939,10 +938,35 @@ export default {
           if(!requestedMedia.has(media)||!item.id) continue;
           checked++;
           const native=["en","es"].includes(normalizeLanguage(item.original_language));
-          if(native||(mappedByMedia.get(media)?.has(String(item.id))??false)) {
-            acceptedIds.push(media+":"+String(item.id));
-            acceptedResults.push(item);
-          }
+          const sourceFlags=mappedByMedia.get(media)?.get(String(item.id))||{};
+          if(!native&&!Object.keys(sourceFlags).length) continue;
+          const minYear=Math.max(1994,Number(body.filters?.minimumYear??body.filters?.yearFrom)||1994);
+          const minRating=Math.max(0,Number(body.filters?.minimumRating??body.filters?.minRating)||6);
+          const date=String(media==="movie"?item.release_date||"":item.first_air_date||"");
+          const year=Number(date.slice(0,4))||0;
+          if(year<minYear) continue;
+          if(Number(item.vote_average||0)<minRating) continue;
+          const genreIDs=(Array.isArray(item.genre_ids)?item.genre_ids:[]).map(Number);
+          const excludedGenres=new Set([99,10402,10763,10764,10767]);
+          if(genreIDs.some(id=>excludedGenres.has(id))) continue;
+          const selectedGenres=(body.filters?.genreInclude||body.filters?.includedGenreIDs||[]).map(Number).filter(Number.isFinite);
+          if(selectedGenres.length&&!selectedGenres.some(id=>genreIDs.includes(id))) continue;
+          const rejectedGenres=(body.filters?.genreExclude||body.filters?.excludedGenreIDs||[]).map(Number).filter(Number.isFinite);
+          if(rejectedGenres.some(id=>genreIDs.includes(id))) continue;
+          const details=await tmdbDetails(media,item.id,env);
+          if(!details) continue;
+          const verdict=await evaluate(
+            {...item,...sourceFlags},media,env,
+            body.filters?.countryExclude||[],body.filters?.countryInclude||["US","GB","CA","AU","MX","ES","AR","CU"],
+            body.filters?.languageInclude||["en","es"],body.filters?.languageExclude||[],
+            body.filters?.certCountry||"US",Math.max(13,Number(body.filters?.minAgeRating)||13),
+            Number(body.filters?.maxAgeRating)||99,body.filters?.hideAllAges===true,
+            Math.max(20,Number(body.filters?.minRuntime)||20),false,details
+          );
+          if(!verdict.eligible) continue;
+          const normalized=normalizeMappedBrowseResult({...item,...sourceFlags},details,media);
+          acceptedIds.push(media+":"+String(item.id));
+          acceptedResults.push(normalized);
         }
       }
       const responseBody={acceptedIds:[...new Set(acceptedIds)],results:acceptedResults,checked,pagesScanned:Math.min(5,totalPages)};
