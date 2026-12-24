@@ -157,7 +157,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v113-global-date-stream";
+const CACHE_VERSION = "catalogue-v114-bounded-mapped-page";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -677,7 +677,14 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     // not a safe upper bound for current TMDB metadata. A stale popularity,
     // rating, or date value must never make us declare the mapped source
     // exhausted before all mapped candidates have been checked.
-    if(cursor.source==="seriesyonkis") return true;
+    if(cursor.source==="seriesyonkis") {
+      // The mapped Spanish-audio source is already sorted by the requested
+      // TMDB field. Scan only enough verified mapped titles to cover this
+      // logical page; otherwise its cursor remains permanently "active" and
+      // walks thousands of catalogue rows after the target has been reached.
+      const mappedEligibleCount=eligible.filter(item=>item?.seriesyonkisMapped===true||item?.doramasflixMapped===true||item?.languageReactorMapped===true).length;
+      return mappedEligibleCount<logicalPage*20;
+    }
     if(cutoff===undefined||cursor.boundary===null||cursor.boundary===undefined) return true;
     const comparison=compareSortValues(normalizeSortValue(cursor.boundary),cutoff);
     // The boundary is the least-favourable value on the last scanned page.
@@ -724,7 +731,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     });
     if(active.length>1) countryWaveOffset=(countryWaveOffset+jobs.length)%active.length;
     const wave=await Promise.all(jobs.map(async job=>{
-      const payload={media,params:p.toString(),mappedEligibleCount:eligible.filter(item=>item?.seriesyonkisMapped===true||item?.doramasflixMapped===true||item?.languageReactorMapped===true).length,mappedTargetCount:job.pages[0]*20,
+      const payload={media,params:p.toString(),mappedEligibleCount:eligible.filter(item=>item?.seriesyonkisMapped===true||item?.doramasflixMapped===true||item?.languageReactorMapped===true).length,mappedTargetCount:logicalPage*20,
         countryExclude:media==="tv"?countryExclude:[],countryInclude:media==="tv"?countryInclude:[],languageInclude,languageExclude,certCountry,minAgeRating,maxAgeRating:num(q.get("maxAgeRating")) ?? 99,hideAllAges:bool(q.get("hideAllAges")),minRuntime,ignoreLanguage:upcoming};
       // The SeriesYonkis stream is specifically the fallback for titles whose
       // original language is NOT English/Spanish. Reusing Discover's
