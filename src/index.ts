@@ -826,7 +826,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   const hasMore=hasMoreEligible||hasUnscannedSource;
   const totalKnown=publishedIds.size+unservedEligible.length;
   const eligibleTotalPages=Math.max(1,Math.ceil(totalKnown/30));
-  const results=unservedEligible.slice(0,30);
+  // TMDB Discover omits media_type, but Eclipse's TMDBSearchResult decoder
+  // requires it. Without this discriminator every otherwise-valid native
+  // browse row is rejected by the app, producing an empty catalogue despite
+  // the Worker returning 30 results. Mapped rows already carry this field;
+  // normalize both native and mapped rows at the API boundary.
+  const results=unservedEligible.slice(0,30).map((item:any)=>({...item,media_type:media}));
   // Every item returned to the client is published, even when the scan is
   // partial. Persist those exact IDs for the next logical page; otherwise a
   // partial page can be repeated when page N+1 resumes from the same cursor.
