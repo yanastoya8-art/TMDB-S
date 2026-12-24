@@ -157,7 +157,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v114-bounded-mapped-page";
+const CACHE_VERSION = "catalogue-v115-mapped-date-cutoff";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
@@ -678,10 +678,15 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     // rating, or date value must never make us declare the mapped source
     // exhausted before all mapped candidates have been checked.
     if(cursor.source==="seriesyonkis") {
-      // The mapped Spanish-audio source is already sorted by the requested
-      // TMDB field. Scan only enough verified mapped titles to cover this
-      // logical page; otherwise its cursor remains permanently "active" and
-      // walks thousands of catalogue rows after the target has been reached.
+      // For date sorts, the mapped snapshots are ordered by stable TMDB
+      // release/air dates. Once the last verified batch is older than the
+      // current page cutoff, no later mapped title can change this page.
+      if(initialSortField===dateSortField&&cutoff!==undefined&&cursor.boundary!==null&&cursor.boundary!==undefined) {
+        const comparison=compareSortValues(normalizeSortValue(cursor.boundary),cutoff);
+        return sortDirection===-1?comparison>0:comparison<0;
+      }
+      // For non-date sorts, stop after the fixed mapped-title allowance for
+      // this logical page instead of continuing through the entire snapshot.
       const mappedEligibleCount=eligible.filter(item=>item?.seriesyonkisMapped===true||item?.doramasflixMapped===true||item?.languageReactorMapped===true).length;
       return mappedEligibleCount<logicalPage*20;
     }
@@ -781,6 +786,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       }
       if(entry.cursor.source==="seriesyonkis"){
         const mappedPage=pageResults[0];
+        if(mappedPage?.sortBoundary!==null&&mappedPage?.sortBoundary!==undefined) entry.cursor.boundary=mappedPage.sortBoundary;
         if(mappedPage?.scanComplete===true){entry.cursor.page=entry.cursor.totalPages+1;entry.cursor.offset=0;}
         else if(mappedPage?.targetReached===true){entry.cursor.page=entry.pages[entry.pages.length-1]+1;entry.cursor.offset=Math.max(entry.offset+1,Number(mappedPage?.nextOffset)||entry.offset+8);}
         else entry.cursor.offset=Math.max(entry.offset+1,Number(mappedPage?.nextOffset)||entry.offset+8);
