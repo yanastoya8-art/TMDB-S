@@ -392,7 +392,7 @@ const detailsCache=new Map();
 // use bounded batches, TMDB's own 429/5xx retry policy, and Cloudflare edge
 // caching. A fixed 350 ms sleep multiplied across every detail request made
 // sparse catalogue pages needlessly slow (often by several seconds).
-const TMDB_DETAIL_CONCURRENCY = 6;
+const TMDB_DETAIL_CONCURRENCY = 10;
 let activeTMDBDetailRequests = 0;
 const tmdbDetailWaiters = [];
 async function fetchTmdbWithLimit(url,options){
@@ -646,7 +646,8 @@ async function evaluate(item,media,env,countryExclude,countryInclude,languageInc
     // miss. Discover items can carry an empty/partial translations property;
     // checking them first could cache a false negative and hide a valid Spanish
     // title alias on this page or any later resumed page.
-    const details=preloadedDetails??await tmdbDetails(media,item.id,env);
+    const mappedAudioProof=item.seriesyonkisMapped===true||item.doramasFlixMapped===true||item.languageReactorMapped===true;
+    const details=preloadedDetails??await tmdbDetails(media,item.id,env,mappedAudioProof?"browse":"full");
     // A missing TMDB resource is an ineligible stale Discover candidate, not
     // a verification outage. Keep scanning the rest of the page normally.
     if(!details) return {id:String(item.id),eligible:false,seriesYonkisChecked:false,seriesYonkisMatched:false};
