@@ -589,16 +589,13 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   let shardsScannedThisRequest=0;
   const MAX_TMDB_PAGES_PER_YEAR=500;
   const SINGLE_STREAM_WAVE_SIZE=4;
-  // Every non-date sort must use one global TMDB stream. Splitting
-  // popularity, rating, vote-count, or title sorting into year shards changes
-  // the global order and can leave matching titles undiscovered or duplicate
-  // them across logical pages. Keep the requested date range in Discover and
-  // apply non-contiguous include/exclude year preferences locally. Date sorts
-  // retain year shards because their year boundaries provide safe cutoffs.
-  const scanYears:(number|null)[]=upcoming||initialSortField!==dateSortField?[null]:[...new Set(
-    (includeYears.length?includeYears:Array.from({length:Math.max(0,(yearTo??currentYear)-yearFrom+1)},(_,i)=>(yearTo??currentYear)-i))
-      .filter(year=>year>=yearFrom&&year<=(yearTo??currentYear)&&!excludeYears.has(year))
-  )].sort((a,b)=>(b as number)-(a as number));
+  // Always use one globally sorted TMDB Discover stream. TMDB already applies
+  // the requested date/rating/popularity sort across the full date range, so
+  // splitting date sorts into one cursor per year only forces the Worker to
+  // exhaust newer-year pages before it can reach older years. That caused
+  // sparse partial pages and long client-side resume loops. Non-contiguous
+  // include/exclude year preferences are still enforced locally below.
+  const scanYears:(number|null)[]=[null];
   const useSeriesYonkisSource=!upcoming&&languageInclude.includes("es")&&!languageExclude.includes("es");
   // TMDB Discover accepts pipe-separated origin-country codes as OR filters.
   // Use one stream for the complete selected market set instead of eight
@@ -827,7 +824,7 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     partial:!pageScanComplete||(results.length<30&&hasMore),
     tmdbPagesScanned:shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,languageReactorMatches,
     languageReactorGenreDiagnostics,countriesScanned:media==="tv"?countryInclude:[],
-    yearsScanned:[...new Set(cursors.filter(c=>c.page>1&&c.year!==null&&c.year!==undefined).map(c=>c.year))],
+    yearsScanned:[...new Set(results.map(item=>Number(String(item?.[media==="movie"?"release_date":"first_air_date"]||"").slice(0,4))).filter(year=>Number.isInteger(year)&&year>0))],
     ...(bool(q.get("debugScan"))?{scanDebug:{logicalPage,seedPublishedCount:Array.isArray(seed?.publishedIds)?seed.publishedIds.length:0,previousPublishedCount:Array.isArray(previousSeedDebug?.publishedIds)?previousSeedDebug.publishedIds.length:0,previousPublishedAfterCount:Array.isArray(previousSeedDebug?.publishedIdsAfterPage)?previousSeedDebug.publishedIdsAfterPage.length:0,previousPageComplete:previousSeedDebug?.pageComplete??null,publishedCount:publishedIds.size,resultIds:results.map(item=>String(item.id))}}:{}),
     filters:{media,upcoming,genreMode:"OR",languageIndependentOfCountry:true,knownOfficialProductionRequired:true,seriesYonkisSpanishDubGate:true,doramasFlixSpanishDubFallback:media==="tv",animeSeparatedFromAnimation:true,sortBy:normalizedSort}};
   const body=JSON.stringify(result);
