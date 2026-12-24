@@ -82,7 +82,7 @@ jobs:
           }
           const common = new URLSearchParams({
             sort_by: "first_air_date.desc", yearFrom: "1994", yearTo: "2026",
-            minRating: "6", minRuntime: "20", minAgeRating: "13", maxAgeRating: "99", languageInclude: "en,es",
+            minRating: "6", minRuntime: "20", minAgeRating: "13", maxAgeRating: "99", certificationCountry: "CA", languageInclude: "en,es",
             countryInclude: "US|GB|CA|AU|MX|ES|AR|CU", genreInclude: "sci-fi"
           });
           const first = await getComplete("/api/eclipse/tv", new URLSearchParams([...common, ["page","1"]]), "TV page 1");
