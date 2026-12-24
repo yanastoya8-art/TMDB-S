@@ -272,7 +272,7 @@ async function scanSeriesYonkis(body,media,env){
   // Keep each invocation comfortably below Cloudflare's CPU budget. Each
   // candidate can trigger detail parsing, certification checks and a main-season
   // runtime lookup, so a small resumable batch is safer than a wide Promise.all.
-  const batchSize=2;
+  const batchSize=8;
   const endOffset=Math.min(unique.length,startOffset+batchSize);
   const mappedEligibleCount=Math.max(0,Number(body.mappedEligibleCount)||0);
   const mappedTargetCount=Math.max(20,Number(body.mappedTargetCount)||page*20);
