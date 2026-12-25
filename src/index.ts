@@ -504,9 +504,12 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(best) rememberScanSeed(previousCacheKey,best);
     return best;
   };
-  // Page one has no prior cursor to resume. Avoid a pointless Durable
-  // Object/cache lookup (and the old retry delay) on every fresh browse.
-  if(!seed && page>1) seed=await loadCurrentScanSeed();
+  // A partial page-one request is retried with the same logical page=1
+  // URL. It must resume its own saved cursor; otherwise every retry restarts
+  // from the first eight shards and can return the same 29 titles forever.
+  // The cache key includes the full normalized filter set and cache version,
+  // so only a cursor for this exact browse request can be recovered.
+  if(!seed) seed=await loadCurrentScanSeed();
   let previousSeedDebug:any=null;
   if(page>1) {
     // Always reconcile a logical page with the preceding page's authoritative
