@@ -53,6 +53,6 @@ The TV endpoint excludes anime using TMDB animation genre metadata, TV
 anime keywords. Japanese, Chinese, and Korean animation is routed out of the
 ordinary TV results; Western animation remains eligible when it passes the selected requirements.
 
-# Spanish Dubbed Catalogue
+### Spanish Dubbed Catalogue
 
 A scheduled GitHub Actions job builds compact TV and movie JSON snapshots once per day and stores SeriesYnokin, Doramaflix and Language Reactor movies and tv shows. The Cloudflare filter Worker reads those prebuilt files through its static-assets binding, matching the MyDubList-S pattern of loading local catalogue assets. This keeps sitemap fan-out out of the request path and avoids exhausting the Workers subrequest budget. The snapshot refresh workflow can also be run manually from GitHub Actions.
