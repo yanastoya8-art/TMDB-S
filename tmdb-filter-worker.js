@@ -8,6 +8,10 @@ const seriesYonkisCatalogueLoads=new Map();
 const seriesYonkisTmdbMapCache=new Map();
 const doramasFlixTmdbMapCache=new Map();
 const languageReactorTmdbMapCache=new Map();
+// Reuse the merged, de-duplicated and sorted mapped catalogue across scan
+// cursors. Rebuilding and sorting all source rows for every 1-2 title batch
+// repeatedly consumed the filter Worker's small CPU budget.
+const mappedSortedEntriesCache=new Map();
 const seasonRuntimeCache=new Map();
 const searchTitleCache=new Map();
 const seriesYonkisEdgeCache=globalThis.caches?.default;
@@ -220,29 +224,43 @@ async function scanSeriesYonkis(body,media,env){
   const payload=await loadSeriesYonkisTmdbMap(media,env);
   const doramasFlixPayload=media==="tv"?await loadDoramasFlixTmdbMap(env):{entries:[]};
   const languageReactorPayload=await loadLanguageReactorTmdbMap(media,env);
-  const seriesYonkisIds=new Set((payload.entries||[]).map(item=>String(item.id)));
-  const doramasFlixIds=new Set((doramasFlixPayload.entries||[]).map(item=>String(item.id)));
-  const languageReactorById=new Map((languageReactorPayload.entries||[]).map(item=>[String(item.id),item]));
-  const mergeLRGenres=item=>mergeLanguageReactorGenreMetadata(item,languageReactorById.get(String(item.id)));
-  const mappedEntries=[
-    ...(payload.entries||[]).map(item=>mergeLRGenres({...item,doramasflixMapped:false,seriesyonkisMapped:true,languageReactorMapped:false})),
-    ...(doramasFlixPayload.entries||[])
-      .filter(item=>!seriesYonkisIds.has(String(item.id)))
-      .map(item=>mergeLRGenres({...item,doramasflixMapped:true,seriesyonkisMapped:false,languageReactorMapped:false})),
-    ...(languageReactorPayload.entries||[])
-      .filter(item=>!seriesYonkisIds.has(String(item.id))&&!doramasFlixIds.has(String(item.id)))
-      .map(item=>({...item,doramasflixMapped:false,seriesyonkisMapped:false,languageReactorMapped:true}))
-  ];
   const params=new URLSearchParams(String(body.params||""));
   const sortBy=String(params.get("sort_by")||"popularity.desc");
   const [sortField,direction]=sortBy.split(".");
   const desc=direction==="desc";
+  const cacheKey=[media,sortField,desc? "desc":"asc",payload.mappingVersion||0,payload.entries?.length||0,
+    doramasFlixPayload.mappingVersion||0,doramasFlixPayload.entries?.length||0,
+    languageReactorPayload.mappingVersion||0,languageReactorPayload.entries?.length||0].join(":");
+  let unique=mappedSortedEntriesCache.get(cacheKey);
+  if(!unique){
+    const seriesYonkisIds=new Set((payload.entries||[]).map(item=>String(item.id)));
+    const doramasFlixIds=new Set((doramasFlixPayload.entries||[]).map(item=>String(item.id)));
+    const languageReactorById=new Map((languageReactorPayload.entries||[]).map(item=>[String(item.id),item]));
+    const mergeLRGenres=item=>mergeLanguageReactorGenreMetadata(item,languageReactorById.get(String(item.id)));
+    const mappedEntries=[
+      ...(payload.entries||[]).map(item=>mergeLRGenres({...item,doramasflixMapped:false,seriesyonkisMapped:true,languageReactorMapped:false})),
+      ...(doramasFlixPayload.entries||[])
+        .filter(item=>!seriesYonkisIds.has(String(item.id)))
+        .map(item=>mergeLRGenres({...item,doramasflixMapped:true,seriesyonkisMapped:false,languageReactorMapped:false})),
+      ...(languageReactorPayload.entries||[])
+        .filter(item=>!seriesYonkisIds.has(String(item.id))&&!doramasFlixIds.has(String(item.id)))
+        .map(item=>({...item,doramasflixMapped:false,seriesyonkisMapped:false,languageReactorMapped:true}))
+    ];
+    unique=[...new Map(mappedEntries.map(item=>[String(item.id),item])).values()];
+    unique.sort((a,b)=>{
+      const av=seriesYonkisSortValue(a,sortField,media),bv=seriesYonkisSortValue(b,sortField,media);
+      const cmp=typeof av==="number"&&typeof bv==="number"?av-bv:String(av).localeCompare(String(bv),undefined,{sensitivity:"base"});
+      return (desc?-cmp:cmp)||Number(a.id)-Number(b.id);
+    });
+    if(mappedSortedEntriesCache.size>=8) mappedSortedEntriesCache.delete(mappedSortedEntriesCache.keys().next().value);
+    mappedSortedEntriesCache.set(cacheKey,unique);
+  }
   const minDate=params.get(media==="movie"?"primary_release_date.gte":"first_air_date.gte")||"";
   const maxDate=params.get(media==="movie"?"primary_release_date.lte":"first_air_date.lte")||"";
   const includeGenres=expandFantasyGenreIds(media,(params.get("with_genres")||"").split(/[|,]/));
   const excludeGenres=expandFantasyGenreIds(media,(params.get("without_genres")||"").split(/[|,]/));
   const preferredCountries=(body.countryInclude||[]).map(value=>String(value).toUpperCase());
-  const candidates=mappedEntries.filter(item=>{
+  const candidates=unique.filter(item=>{
     const native=["en","es"].includes(normalizeLanguage(item.original_language));
     const itemCountries=(item.origin_country||[]).map(value=>String(value).toUpperCase());
     const outsideTvRegion=media==="tv"&&preferredCountries.length>0&&!itemCountries.some(country=>preferredCountries.includes(country));
@@ -250,19 +268,8 @@ async function scanSeriesYonkis(body,media,env){
     const date=String(item.release_date||"");
     if(minDate&&date<minDate) return false;
     if(maxDate&&date>maxDate) return false;
-    // Do not reject mapped titles from the snapshot's genre_ids here.
-    // Search-result genre_ids are often incomplete (for example, My Demon is
-    // returned as Drama/Comedy while its full TMDB details also classify it as
-    // Sci-Fi & Fantasy). The authoritative include/exclude check below runs
-    // against full TMDB details for every mapped candidate, so filtering on
-    // this partial snapshot would silently hide valid dubbed titles.
+    // Genre acceptance is checked against full TMDB details below.
     return true;
-  });
-  const unique=[...new Map(candidates.map(item=>[String(item.id),item])).values()];
-  unique.sort((a,b)=>{
-    const av=seriesYonkisSortValue(a,sortField,media),bv=seriesYonkisSortValue(b,sortField,media);
-    const cmp=typeof av==="number"&&typeof bv==="number"?av-bv:String(av).localeCompare(String(bv),undefined,{sensitivity:"base"});
-    return (desc?-cmp:cmp)||Number(a.id)-Number(b.id);
   });
   const page=Math.max(1,Math.min(500,Number(body.page)||1));
   // Page boundaries must be calculated after every eligibility check. Taking
