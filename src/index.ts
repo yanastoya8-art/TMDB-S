@@ -427,7 +427,11 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
           }
         }catch{/* A durable snapshot may still be available. */}
       }
-      if(attempt<4) await new Promise(resolve=>setTimeout(resolve,150*Math.pow(2,attempt)));
+      // A Durable Object snapshot is strongly consistent. Once any usable
+      // cursor is found, stop polling the other stores; repeated backoff here
+      // added seconds to every page even when the cursor was already available.
+      if(best) break;
+      if(attempt<1) await new Promise(resolve=>setTimeout(resolve,150));
     }
     if(best) rememberScanSeed(cacheKey,best);
     return best;
@@ -486,7 +490,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
           }
         }catch{/* A durable cursor may still be available. */}
       }
-      if(attempt<4) await new Promise(resolve=>setTimeout(resolve,150*Math.pow(2,attempt)));
+      // Stop as soon as the previous-page snapshot is available. The
+      // completed Durable Object record is authoritative and needs no polling.
+      if(best) break;
+      if(attempt<1) await new Promise(resolve=>setTimeout(resolve,150));
     }
     // The previous page's cursor is stored with its pre-page published IDs
     // so retries can reproduce that same page. Advance the published-ID set
@@ -497,7 +504,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     if(best) rememberScanSeed(previousCacheKey,best);
     return best;
   };
-  if(!seed) seed=await loadCurrentScanSeed();
+  // Page one has no prior cursor to resume. Avoid a pointless Durable
+  // Object/cache lookup (and the old retry delay) on every fresh browse.
+  if(!seed && page>1) seed=await loadCurrentScanSeed();
   let previousSeedDebug:any=null;
   if(page>1) {
     // Always reconcile a logical page with the preceding page's authoritative
