@@ -773,7 +773,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
       if(entry.cursor.source==="seriesyonkis"&&Array.isArray(entry.data.languageReactorGenreDiagnostics)) {
         languageReactorGenreDiagnostics=entry.data.languageReactorGenreDiagnostics;
       }
-      const pageResults=Array.isArray(entry.data.pages)?entry.data.pages:[];
+      const pageResults=entry.cursor.source==="seriesyonkis"
+        ? [entry.data]
+        : (Array.isArray(entry.data.pages)?entry.data.pages:[]);
       for(const pageResult of pageResults) {
         seriesYonkisChecks+=Math.max(0,Number(pageResult.seriesYonkisChecks||0));
         seriesYonkisMatches+=Math.max(0,Number(pageResult.seriesYonkisMatches||0));
