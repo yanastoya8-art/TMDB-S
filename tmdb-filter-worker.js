@@ -430,7 +430,7 @@ function tmdbRetryDelay(response,attempt){
   if(Number.isFinite(date)&&date>Date.now()) return Math.min(8000,Math.max(1000,date-Date.now()));
   return Math.min(6000,1500*Math.pow(2,attempt));
 }
-async function tmdbDetails(media,id,env,profile="full"){
+async function fetchTmdbDetailsUncached(media,id,env,profile="full"){
   // Mapped browse candidates already have a SeriesYonkis identity proof, so
   // they do not need TMDB translations/alternative-title payloads. Keep those
   // heavier appendices for ordinary candidates that may need alias matching.
@@ -477,6 +477,26 @@ async function tmdbDetails(media,id,env,profile="full"){
   }
   throw lastError||new Error("TMDB details request failed");
 }
+// Collapse concurrent requests for the same title/profile. Browse and full profiles
+// intentionally remain distinct because full includes translation aliases, but a
+// full payload is a safe superset for a browse verification request.
+const detailsInFlight=new Map();
+async function tmdbDetails(media,id,env,profile="full"){
+  const key=media+":"+String(id)+":"+profile;
+  const cached=detailsCache.get(key);
+  if(cached&&cached.expires>Date.now()) return cached.value;
+  if(profile==="browse"){
+    const full=detailsCache.get(media+":"+String(id)+":full");
+    if(full&&full.expires>Date.now()) return full.value;
+  }
+  const pending=detailsInFlight.get(key);
+  if(pending) return pending;
+  const request=fetchTmdbDetailsUncached(media,id,env,profile);
+  detailsInFlight.set(key,request);
+  try{return await request;}
+  finally{if(detailsInFlight.get(key)===request) detailsInFlight.delete(key);}
+}
+
 // Prefer TMDB's episode_run_time summary. If it is missing, inspect only
 // the first non-special season; this keeps runtime qualification accurate
 // without counting specials or adding season requests for rejected titles.
