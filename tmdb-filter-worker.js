@@ -345,7 +345,7 @@ async function scanSeriesYonkis(body,media,env){
   }):null;
   const languageReactorGenreDiagnostics=["218539","93405","491584"].map(id=>{
     const candidateIndex=unique.findIndex(item=>String(item.id)===id);
-    const item=candidateIndex>=0?unique[candidateIndex]:mappedEntries.find(row=>String(row.id)===id);
+    const item=candidateIndex>=0?unique[candidateIndex]:null;
     return item?{
       id,candidate:candidateIndex>=0,candidateIndex,
       candidatePage:candidateIndex>=0?Math.floor(candidateIndex/20)+1:null,
