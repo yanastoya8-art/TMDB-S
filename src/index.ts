@@ -874,6 +874,10 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // from page N's cursor.
   const nextScanSeed={eligible:uniqueEligible,publishedIds:[...publishedIds],publishedIdsAfterPage:nextPublishedIds,pageComplete:pageScanComplete,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,languageReactorMatches,countryWaveOffset};
   rememberScanSeed(cacheKey,nextScanSeed);
+  // Start warming the next page as soon as the completed page's authoritative
+  // seed is available in-isolate. Durable/KV/edge persistence can proceed while
+  // the prefetch runs, overlapping its verification work with cursor writes.
+  if(pageScanComplete && (results.length>=30||!hasMore)) prefetchNext({eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,languageReactorMatches,countryWaveOffset});
   // Persist the authoritative cursor before returning; unlike KV, a Durable
   // Object read-after-write is strongly consistent from every Worker POP.
   await durableScanSeed(env,cacheKey,nextScanSeed);
@@ -912,7 +916,6 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
   // Warm the next logical page in the background. The _prefetch flag prevents
   // recursive warming; its value is excluded from the cache key so the normal
   // client request can reuse the warmed result.
-  if(pageScanComplete && (results.length>=30||!hasMore)) prefetchNext({eligible:uniqueEligible,publishedIds:nextPublishedIds,cursors,totalRawResults,firstData,shardsScanned,seriesYonkisChecks,seriesYonkisMatches,doramasFlixMatches,languageReactorMatches,countryWaveOffset});
   return new Response(body,{status:200,headers:{...CORS,"Content-Type":"application/json","Cache-Control":page>1&&shouldCacheResponse?"public, max-age=300":"no-store","X-Cache":"MISS"}});
 }
 export default {
