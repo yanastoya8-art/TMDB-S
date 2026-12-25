@@ -2,7 +2,7 @@
 
 https://tmdb-proxy-s.yana-stoya8.workers.dev/?utm_source=chatgpt.com
 
-### Eclipse discovery parameters
+### Luna discovery parameters
 
 Both discovery endpoints accept:
 - `page`, `sort_by`
