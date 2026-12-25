@@ -125,7 +125,12 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
       const totalPages=Number(data?.total_pages);
       const returnedPage=Number(data?.page);
       const rows=Array.isArray(data?.results)?data.results:null;
-      const expectedPage=Number.isFinite(totalPages)&&totalPages>=1?Math.min(page,totalPages):NaN;
+      // `page` is the mapped-stream cursor, while `total_pages` is the current
+      // catalogue-size estimate. A refreshed/shorter mapping snapshot can make
+      // an existing cursor exceed that estimate; the filter worker still echoes
+      // the requested cursor and returns an empty terminal batch. Validate the
+      // echoed cursor independently instead of clamping it to total_pages.
+      const expectedPage=page;
       const malformedRows=rows?rows.flatMap((item:any,index:number)=>{
         const id=Number(item?.id);
         const title=media==="movie"?item?.title:item?.name;
@@ -157,7 +162,7 @@ async function scanSeriesYonkisShard(env:Env,payload:Record<string,unknown>,page
   throw new Error("SeriesYonkis mapped scan page "+page+" failed after 3 attempts: "+(lastError?.message||"unknown error"));
 }
 // v64 invalidates old cursors and carries SeriesYonkis checks through resumed pages.
-const CACHE_VERSION = "catalogue-v116-mapped-batch8-cursor-reset";
+const CACHE_VERSION = "catalogue-v117-mapped-cursor-terminal-page-fix";
 const TTL = 5 * 60_000;
 const MOVIE_GENRES: Record<string,string> = {
   "sci-fi":"878", "sci fi":"878", scifi:"878", "science-fiction":"878",
