@@ -741,7 +741,9 @@ async function browse(requestUrl:URL, media:"movie"|"tv", key:string, ctx?:Execu
     const remainingBudget=MAX_SCAN_SHARDS_PER_INVOCATION-shardsScannedThisRequest;
     const singleStreamHasPartialPage=singleStream&&safeCursorOffset(active[0].offset)>0;
     const jobCount=singleStream
-      ? (singleStreamHasPartialPage?1:Math.min(SINGLE_STREAM_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1))
+      ? (active[0].source==="seriesyonkis"
+          ? 1
+          : (singleStreamHasPartialPage?1:Math.min(SINGLE_STREAM_WAVE_SIZE,remainingBudget,Math.min(active[0].totalPages,MAX_TMDB_PAGES_PER_YEAR)-active[0].page+1)))
       : Math.min(remainingBudget,active.length);
     const jobs=Array.from({length:Math.max(1,jobCount)},(_,i)=>{
       const cursor=singleStream?active[0]:active[(countryWaveOffset+i)%active.length];
