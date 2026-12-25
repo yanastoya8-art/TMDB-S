@@ -282,7 +282,7 @@ async function scanSeriesYonkis(body,media,env){
   // A single mapped title per invocation keeps detail parsing, certification,
   // and episode-runtime verification below the Workers CPU ceiling. The
   // outer scanner can still advance independent cursor pages concurrently.
-  const batchSize=1;
+  const batchSize=4;
   const endOffset=Math.min(unique.length,startOffset+batchSize);
   const mappedEligibleCount=Math.max(0,Number(body.mappedEligibleCount)||0);
   const mappedTargetCount=Math.max(20,Number(body.mappedTargetCount)||page*20);
