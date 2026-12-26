@@ -276,13 +276,12 @@ async function scanSeriesYonkis(body,media,env){
   // a raw 20-item slice first lets rejected genre/rating/runtime candidates
   // consume slots and pushes newer qualifying titles onto later pages.
   const startOffset=Math.max(0,Number(body.offset)||0);
-  // Keep each invocation comfortably below Cloudflare's CPU budget. Each
-  // candidate can trigger detail parsing, certification checks and a main-season
-  // runtime lookup, so a small resumable batch is safer than a wide Promise.all.
-  // A single mapped title per invocation keeps detail parsing, certification,
-  // and episode-runtime verification below the Workers CPU ceiling. The
-  // outer scanner can still advance independent cursor pages concurrently.
-  const batchSize=4;
+  // Keep verification bounded while reducing cursor round-trips. The outer
+  // scanner invokes this endpoint once per mapped cursor step; four candidates
+  // made sparse first pages require too many separate Worker invocations.
+  // Eight candidates remain below the shared TMDB detail concurrency limit,
+  // and are verified in two sequential batches so runtime fallbacks stay bounded.
+  const batchSize=8;
   const endOffset=Math.min(unique.length,startOffset+batchSize);
   const mappedEligibleCount=Math.max(0,Number(body.mappedEligibleCount)||0);
   const mappedTargetCount=Math.max(20,Number(body.mappedTargetCount)||page*20);
